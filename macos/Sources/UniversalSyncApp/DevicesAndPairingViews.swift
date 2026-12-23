@@ -32,6 +32,19 @@ struct DeviceManagementView: View {
                     .tint(USTheme.accent)
                 }
 
+                if !coordinator.hasVaultKey && coordinator.devices.count > 1 {
+                    HStack(spacing: 10) {
+                        Image(systemName: "key.fill")
+                            .foregroundStyle(.orange)
+                        Text("Encryption key is not synced on this Mac yet. Click Pair Device and scan/enter the code on your phone (or scan your phone's QR).")
+                            .font(.system(size: 12))
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+
                 ForEach(coordinator.devices) { device in
                     HStack(spacing: 14) {
                         Image(systemName: device.platform == .macos ? "laptopcomputer" : "smartphone")
@@ -83,6 +96,9 @@ struct DeviceManagementView: View {
             .padding(24)
         }
         .background(USTheme.background(scheme))
+        .task {
+            await coordinator.refreshDevices()
+        }
         .sheet(isPresented: $showPairingSheet) {
             PairingSheetView(coordinator: coordinator)
         }

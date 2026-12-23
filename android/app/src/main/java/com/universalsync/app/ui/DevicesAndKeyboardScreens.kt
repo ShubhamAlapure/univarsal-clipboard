@@ -58,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +97,11 @@ fun PairedDevicesScreen(syncManager: ClipboardSyncManager) {
     val activePairing by syncManager.activePairing.collectAsState()
     val isBusy by syncManager.isBusy.collectAsState()
     val activeError by syncManager.activeError.collectAsState()
+    val hasVaultKey by syncManager.hasVaultKey.collectAsState()
+
+    LaunchedEffect(Unit) {
+        syncManager.refreshDevices()
+    }
 
     var showCreateQrDialog by remember { mutableStateOf(false) }
     var showScanDialog by remember { mutableStateOf(false) }
@@ -116,6 +122,19 @@ fun PairedDevicesScreen(syncManager: ClipboardSyncManager) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(12.dp))
+        if (!hasVaultKey && devices.size > 1) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            ) {
+                Text(
+                    "Encryption key is not synced on this phone yet. Tap Scan / Enter (or Show QR) to pair with your Mac.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(

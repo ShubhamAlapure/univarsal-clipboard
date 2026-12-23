@@ -18,6 +18,7 @@ public final class SyncCoordinator: ObservableObject {
     @Published public var activeError: String?
     @Published public var isBusy = false
     @Published public var activePairingSession: PairingCreateResponse?
+    @Published public var hasVaultKey = false
 
     public let secureStore: SecureStoreProtocol
     public let apiClient: APIClient
@@ -94,9 +95,9 @@ public final class SyncCoordinator: ObservableObject {
     }
 
     public func bootstrap() async {
-        loadKeysFromSecureStore()
         if let savedSession = try? secureStore.loadCodable(AuthSession.self, forKey: "auth.session") {
             self.authSession = savedSession
+            loadKeysFromSecureStore(userId: savedSession.userId)
             self.isAuthenticated = true
             await initializeAfterAuth()
         }
@@ -122,6 +123,7 @@ public final class SyncCoordinator: ObservableObject {
         defer { isBusy = false }
         do {
             let session = try await authClient.signIn(email: email, password: password)
+            loadKeysFromSecureStore(userId: session.userId)
             try persistSession(session)
             await initializeAfterAuth()
         } catch {
@@ -135,6 +137,7 @@ public final class SyncCoordinator: ObservableObject {
         defer { isBusy = false }
         do {
             if let session = try await authClient.signUp(email: email, password: password, displayName: displayName) {
+                loadKeysFromSecureStore(userId: session.userId)
                 try persistSession(session)
                 await initializeAfterAuth()
             } else {
@@ -161,6 +164,7 @@ public final class SyncCoordinator: ObservableObject {
     /// Supports injecting an already-issued JWT session (useful for dev/local testing or custom OAuth callback).
     public func attachExternalSession(_ session: AuthSession) async {
         do {
+            loadKeysFromSecureStore(userId: session.userId)
             try persistSession(session)
             await initializeAfterAuth()
         } catch {
@@ -179,6 +183,9 @@ public final class SyncCoordinator: ObservableObject {
         }
         try? secureStore.delete(forKey: "auth.session")
         authSession = nil
+        vaultKeysByVersion.removeAll()
+        currentKeyVersion = 1
+        hasVaultKey = false
         isAuthenticated = false
         currentDevice = nil
         userProfile = nil
@@ -192,6 +199,9 @@ public final class SyncCoordinator: ObservableObject {
         defer { isBusy = false }
         do {
             try await apiClient.deleteAccount(token: token)
+            if let keyName = vaultStorageKey() {
+                try? secureStore.delete(forKey: keyName)
+            }
             try? secureStore.delete(forKey: "vault.keys")
             try? secureStore.delete(forKey: "device.privateKey")
             try? secureStore.delete(forKey: "device.id")
@@ -442,7 +452,7 @@ public final class SyncCoordinator: ObservableObject {
                         targetDeviceId: device.id,
                         keyVersion: status.keyVersion
                     )
-                    saveVaultKey(unwrapped, version: status.keyVersion)
+                    saveVaultKey(unwrapped, version: status.keyVersion, makeActive: true)
                     self.devices = try await apiClient.listDevices(token: token)
                     notifications.notify(
                         title: "Device Paired",
@@ -459,6 +469,13 @@ public final class SyncCoordinator: ObservableObject {
         } catch {
             activeError = error.localizedDescription
             return false
+        }
+    }
+
+    public func refreshDevices() async {
+        guard let token = await validAccessToken() else { return }
+        if let list = try? await apiClient.listDevices(token: token) {
+            self.devices = list
         }
     }
 
@@ -841,6 +858,8 @@ public final class SyncCoordinator: ObservableObject {
                         enabled: settings.notificationsEnabled
                     )
                 }
+            } else if isFromOtherDevice && vaultKeysByVersion[dto.keyVersion] == nil {
+                activeError = "Missing encryption key v\(dto.keyVersion) from \(dto.sourceDeviceName ?? "paired device"). Re-pair both devices to sync keys."
             }
 
         case "clipboard.updated":
@@ -872,10 +891,20 @@ public final class SyncCoordinator: ObservableObject {
             }
             offlineStore.saveHistoryCache(clipboardItems)
 
+        case "device.registered", "device.updated":
+            await refreshDevices()
+
         case "device.revoked":
             if let revokedId = payload["deviceId"] as? String {
                 if revokedId == currentDevice?.id {
                     activeError = "This device has been revoked."
+                    if let keyName = vaultStorageKey() {
+                        try? secureStore.delete(forKey: keyName)
+                    }
+                    try? secureStore.delete(forKey: "vault.keys")
+                    try? secureStore.delete(forKey: "device.privateKey")
+                    try? secureStore.delete(forKey: "device.publicKey")
+                    try? secureStore.delete(forKey: "device.id")
                     await signOut()
                 } else {
                     devices.removeAll { $0.id == revokedId }
@@ -1267,24 +1296,36 @@ public final class SyncCoordinator: ObservableObject {
         }
     }
 
-    public func saveVaultKey(_ key: Data, version: Int) {
+    private func vaultStorageKey(userId: String? = nil) -> String? {
+        let uid = (userId ?? authSession?.userId)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return uid.isEmpty ? nil : "vault.keys.\(uid)"
+    }
+
+    public func saveVaultKey(_ key: Data, version: Int, makeActive: Bool = false) {
         vaultKeysByVersion[version] = key
-        if version >= currentKeyVersion {
+        if makeActive || version >= currentKeyVersion {
             currentKeyVersion = version
         }
+        hasVaultKey = vaultKeysByVersion[currentKeyVersion] != nil
+        guard let storageKey = vaultStorageKey() else { return }
         let encoded = vaultKeysByVersion.reduce(into: [String: String]()) { acc, pair in
             acc["\(pair.key)"] = pair.value.base64EncodedString()
         }
-        try? secureStore.saveCodable(encoded, forKey: "vault.keys")
+        try? secureStore.saveCodable(encoded, forKey: storageKey)
     }
 
-    private func loadKeysFromSecureStore() {
-        guard let encoded = try? secureStore.loadCodable([String: String].self, forKey: "vault.keys") else { return }
+    private func loadKeysFromSecureStore(userId: String? = nil) {
+        vaultKeysByVersion.removeAll()
+        currentKeyVersion = 1
+        hasVaultKey = false
+        guard let storageKey = vaultStorageKey(userId: userId),
+              let encoded = try? secureStore.loadCodable([String: String].self, forKey: storageKey) else { return }
         for (k, v) in encoded {
             if let ver = Int(k), let data = Data(base64Encoded: v) {
                 vaultKeysByVersion[ver] = data
                 currentKeyVersion = max(currentKeyVersion, ver)
             }
         }
+        hasVaultKey = vaultKeysByVersion[currentKeyVersion] != nil
     }
 }

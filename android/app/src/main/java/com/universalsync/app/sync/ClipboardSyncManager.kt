@@ -118,6 +118,9 @@ class ClipboardSyncManager(
     private val _activePairing = MutableStateFlow<PairingCreateResult?>(null)
     val activePairing: StateFlow<PairingCreateResult?> = _activePairing.asStateFlow()
 
+    private val _hasVaultKey = MutableStateFlow(false)
+    val hasVaultKey: StateFlow<Boolean> = _hasVaultKey.asStateFlow()
+
     private var authSession: AuthSession? = null
     private val vaultKeys = ConcurrentHashMap<Int, ByteArray>()
     private var currentKeyVersion = 1
@@ -150,8 +153,8 @@ class ClipboardSyncManager(
     }
 
     fun bootstrap() {
-        loadKeysFromVault()
         loadSessionFromVault()
+        loadKeysFromVault()
         if (_isAuthenticated.value) {
             scope.launch { initializeAfterAuth() }
         }
@@ -189,6 +192,7 @@ class ClipboardSyncManager(
             scope.async {
                 val session = authClient.signIn(email, password)
                 saveSessionToStore(session)
+                loadKeysFromVault(session.userId)
                 initializeAfterAuth()
                 _isAuthenticated.value = true
                 true
@@ -211,6 +215,7 @@ class ClipboardSyncManager(
                 val session = authClient.signUp(email, password, displayName)
                 if (session != null) {
                     saveSessionToStore(session)
+                    loadKeysFromVault(session.userId)
                     initializeAfterAuth()
                     _isAuthenticated.value = true
                     true
@@ -250,6 +255,7 @@ class ClipboardSyncManager(
     suspend fun attachExternalSession(session: AuthSession) {
         scope.async {
             saveSessionToStore(session)
+            loadKeysFromVault(session.userId)
             initializeAfterAuth()
             _isAuthenticated.value = true
         }.await()
@@ -265,6 +271,9 @@ class ClipboardSyncManager(
         authSession?.accessToken?.let { authClient.signOut(it) }
         secureStorage.delete("auth.session")
         authSession = null
+        vaultKeys.clear()
+        currentKeyVersion = 1
+        _hasVaultKey.value = false
         _isAuthenticated.value = false
         _currentDevice.value = null
         _userProfile.value = null
@@ -277,6 +286,7 @@ class ClipboardSyncManager(
         _isBusy.value = true
         try {
             apiClient.deleteAccount(token)
+            vaultStorageKey()?.let { secureStorage.delete(it) }
             secureStorage.delete("vault.keys")
             secureStorage.delete("device.privateKey")
             secureStorage.delete("device.publicKey")
@@ -850,7 +860,7 @@ class ClipboardSyncManager(
                             targetDeviceId = device.id,
                             keyVersion = status.keyVersion,
                         )
-                        saveVaultKey(unwrapped, status.keyVersion)
+                        saveVaultKey(unwrapped, status.keyVersion, makeActive = true)
                         _devices.value = apiClient.listDevices(token)
                         NotificationHelper.notifyEvent(
                             context,
@@ -873,6 +883,13 @@ class ClipboardSyncManager(
             false
         } finally {
             _isBusy.value = false
+        }
+    }
+
+    suspend fun refreshDevices() {
+        val token = validAccessToken() ?: return
+        runCatching {
+            _devices.value = apiClient.listDevices(token)
         }
     }
 
@@ -1046,7 +1063,14 @@ class ClipboardSyncManager(
                     token,
                     dev.id,
                     writeToSystem = fromOther && _settings.value.autoSyncEnabled,
-                ) ?: return
+                )
+                if (local == null) {
+                    if (fromOther && !vaultKeys.containsKey(dto.keyVersion)) {
+                        _activeError.value =
+                            "Missing encryption key v${dto.keyVersion} from ${dto.sourceDeviceName ?: "paired device"}. Re-pair both devices to sync keys."
+                    }
+                    return
+                }
                 upsertLocalItem(local)
                 _lastSyncAtMs.value = System.currentTimeMillis()
                 realtimeClient.sendSyncAck(dto.id, _connectionStatus.value)
@@ -1082,10 +1106,19 @@ class ClipboardSyncManager(
                 _clipboardItems.value = localDb.loadHistory()
             }
 
+            "device.registered", "device.updated" -> {
+                refreshDevices()
+            }
+
             "device.revoked" -> {
                 val revokedId = payload.optString("deviceId")
                 if (revokedId == _currentDevice.value?.id) {
                     _activeError.value = "This device was revoked."
+                    vaultStorageKey()?.let { secureStorage.delete(it) }
+                    secureStorage.delete("vault.keys")
+                    secureStorage.delete("device.privateKey")
+                    secureStorage.delete("device.publicKey")
+                    secureStorage.delete("device.id")
                     signOut()
                 } else {
                     _devices.value = _devices.value.filterNot { it.id == revokedId }
@@ -1353,19 +1386,35 @@ class ClipboardSyncManager(
         _isAuthenticated.value = true
     }
 
-    fun saveVaultKey(key: ByteArray, version: Int) {
+    private fun vaultStorageKey(userId: String? = authSession?.userId): String? =
+        userId?.takeIf { it.isNotBlank() }?.let { "vault.keys.$it" }
+
+    fun saveVaultKey(key: ByteArray, version: Int, makeActive: Boolean = false) {
         vaultKeys[version] = key.copyOf()
-        if (version >= currentKeyVersion) currentKeyVersion = version
+        if (makeActive || version >= currentKeyVersion) currentKeyVersion = version
+        _hasVaultKey.value = vaultKeys.containsKey(currentKeyVersion)
+        val storageKey = vaultStorageKey() ?: return
         val json = JSONObject()
         for ((ver, bytes) in vaultKeys) {
             json.put(ver.toString(), Base64.getEncoder().encodeToString(bytes))
         }
-        secureStorage.saveString("vault.keys", json.toString())
+        secureStorage.saveString(storageKey, json.toString())
     }
 
-    private fun loadKeysFromVault() {
-        val raw = secureStorage.loadString("vault.keys") ?: return
-        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return
+    private fun loadKeysFromVault(userId: String? = authSession?.userId) {
+        vaultKeys.clear()
+        currentKeyVersion = 1
+        val storageKey = vaultStorageKey(userId)
+        val raw = storageKey?.let { secureStorage.loadString(it) }
+        if (raw == null) {
+            _hasVaultKey.value = false
+            return
+        }
+        val json = runCatching { JSONObject(raw) }.getOrNull()
+        if (json == null) {
+            _hasVaultKey.value = false
+            return
+        }
         for (key in json.keys()) {
             val ver = key.toIntOrNull() ?: continue
             val b64 = json.optString(key)
@@ -1373,6 +1422,7 @@ class ClipboardSyncManager(
             vaultKeys[ver] = bytes
             if (ver > currentKeyVersion) currentKeyVersion = ver
         }
+        _hasVaultKey.value = vaultKeys.containsKey(currentKeyVersion)
     }
 
     companion object {

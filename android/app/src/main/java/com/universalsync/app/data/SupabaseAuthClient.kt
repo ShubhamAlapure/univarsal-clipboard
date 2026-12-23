@@ -7,13 +7,18 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 class AuthException(message: String) : Exception(message)
 
 class SupabaseAuthClient(
     @Volatile var supabaseUrl: String = "",
     @Volatile var publishableKey: String = "",
-    private val httpClient: OkHttpClient = OkHttpClient(),
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .build(),
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 

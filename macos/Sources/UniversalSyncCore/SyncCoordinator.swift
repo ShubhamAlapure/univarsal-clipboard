@@ -31,6 +31,8 @@ public final class SyncCoordinator: ObservableObject {
     private var vaultKeysByVersion: [Int: Data] = [:]
     private var currentKeyVersion: Int = 1
     private var retryTimer: Timer?
+    private var pairingPollTask: Task<Void, Never>?
+    private var inFlightPairingCompletions: Set<String> = []
     private var knownRemoteHashes: Set<String> = []
     private let isoFormatter = ISO8601DateFormatter()
 
@@ -167,6 +169,9 @@ public final class SyncCoordinator: ObservableObject {
     }
 
     public func signOut() async {
+        pairingPollTask?.cancel()
+        pairingPollTask = nil
+        inFlightPairingCompletions.removeAll()
         realtimeClient.disconnect()
         clipboardMonitor.stopMonitoring()
         if let token = authSession?.accessToken {
@@ -353,11 +358,38 @@ public final class SyncCoordinator: ObservableObject {
         activeError = nil
         defer { isBusy = false }
         do {
-            activePairingSession = try await apiClient.createPairing(
+            let session = try await apiClient.createPairing(
                 token: token,
                 deviceId: device.id,
                 keyVersion: currentKeyVersion
             )
+            activePairingSession = session
+            pairingPollTask?.cancel()
+            pairingPollTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                for _ in 0..<150 {
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    if Task.isCancelled || self.activePairingSession?.pairingId != session.pairingId {
+                        return
+                    }
+                    guard let freshToken = await self.validAccessToken() else { return }
+                    if let status = try? await self.apiClient.getPairingStatus(token: freshToken, pairingId: session.pairingId) {
+                        if status.status == "consumed",
+                           let targetId = status.targetDeviceId,
+                           let targetPub = status.targetPublicKey {
+                            await self.handlePairingConsumed([
+                                "pairingId": status.id,
+                                "targetDeviceId": targetId,
+                                "targetPublicKey": targetPub
+                            ])
+                            return
+                        }
+                        if status.status == "completed" || status.status == "expired" {
+                            return
+                        }
+                    }
+                }
+            }
         } catch {
             activeError = error.localizedDescription
         }
@@ -872,10 +904,14 @@ public final class SyncCoordinator: ObservableObject {
         guard let pairingId = payload["pairingId"] as? String,
               let targetDeviceId = payload["targetDeviceId"] as? String,
               let targetPublicKey = payload["targetPublicKey"] as? String,
+              !inFlightPairingCompletions.contains(pairingId),
               let device = currentDevice,
               let privData = try? secureStore.loadData(forKey: "device.privateKey"),
               let vaultKey = vaultKeysByVersion[currentKeyVersion],
               let token = await validAccessToken() else { return }
+
+        inFlightPairingCompletions.insert(pairingId)
+        defer { inFlightPairingCompletions.remove(pairingId) }
 
         do {
             let wrapped = try CryptoEngine.wrapVaultKey(
@@ -895,6 +931,8 @@ public final class SyncCoordinator: ObservableObject {
                 wrapNonce: wrapped.wrapNonceBase64,
                 keyVersion: currentKeyVersion
             )
+            pairingPollTask?.cancel()
+            pairingPollTask = nil
             activePairingSession = nil
             devices = try await apiClient.listDevices(token: token)
             notifications.notify(

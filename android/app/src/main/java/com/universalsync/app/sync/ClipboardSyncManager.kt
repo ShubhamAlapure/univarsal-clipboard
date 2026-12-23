@@ -32,9 +32,12 @@ import com.universalsync.app.data.SupabaseAuthClient
 import com.universalsync.app.data.UserProfile
 import com.universalsync.app.data.UserSettings
 import com.universalsync.app.notifications.NotificationHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +47,7 @@ import org.json.JSONObject
 import java.io.File
 import java.time.Instant
 import java.util.Base64
+import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
@@ -118,6 +122,8 @@ class ClipboardSyncManager(
     private val vaultKeys = ConcurrentHashMap<Int, ByteArray>()
     private var currentKeyVersion = 1
     private val remoteHashes = ConcurrentHashMap<String, Long>()
+    private val inFlightPairingCompletions = Collections.synchronizedSet(mutableSetOf<String>())
+    private var pairingPollJob: Job? = null
     private var listenerRegistered = false
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
@@ -180,10 +186,15 @@ class ClipboardSyncManager(
         _isBusy.value = true
         _activeError.value = null
         return try {
-            val session = authClient.signIn(email, password)
-            persistSession(session)
-            initializeAfterAuth()
-            true
+            scope.async {
+                val session = authClient.signIn(email, password)
+                saveSessionToStore(session)
+                initializeAfterAuth()
+                _isAuthenticated.value = true
+                true
+            }.await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _activeError.value = e.message ?: "Login failed"
             false
@@ -196,15 +207,20 @@ class ClipboardSyncManager(
         _isBusy.value = true
         _activeError.value = null
         return try {
-            val session = authClient.signUp(email, password, displayName)
-            if (session != null) {
-                persistSession(session)
-                initializeAfterAuth()
-                true
-            } else {
-                _activeError.value = "Account created. Check your email to confirm before signing in."
-                false
-            }
+            scope.async {
+                val session = authClient.signUp(email, password, displayName)
+                if (session != null) {
+                    saveSessionToStore(session)
+                    initializeAfterAuth()
+                    _isAuthenticated.value = true
+                    true
+                } else {
+                    _activeError.value = "Account created. Check your email to confirm before signing in."
+                    false
+                }
+            }.await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _activeError.value = e.message ?: "Registration failed"
             false
@@ -217,8 +233,12 @@ class ClipboardSyncManager(
         _isBusy.value = true
         _activeError.value = null
         return try {
-            authClient.resetPassword(email)
-            true
+            scope.async {
+                authClient.resetPassword(email)
+                true
+            }.await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _activeError.value = e.message ?: "Password reset failed"
             false
@@ -228,11 +248,17 @@ class ClipboardSyncManager(
     }
 
     suspend fun attachExternalSession(session: AuthSession) {
-        persistSession(session)
-        initializeAfterAuth()
+        scope.async {
+            saveSessionToStore(session)
+            initializeAfterAuth()
+            _isAuthenticated.value = true
+        }.await()
     }
 
     suspend fun signOut() {
+        pairingPollJob?.cancel()
+        pairingPollJob = null
+        inFlightPairingCompletions.clear()
         realtimeClient.disconnect()
         stopClipboardMonitoring()
         stopForegroundSyncService()
@@ -298,6 +324,8 @@ class ClipboardSyncManager(
                 refreshHistoryFromServer()
                 flushPendingQueue()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _activeError.value = e.message
             _connectionStatus.value = ConnectionStatus.OFFLINE
@@ -716,80 +744,130 @@ class ClipboardSyncManager(
     }
 
     suspend fun startPairing() {
-        val token = validAccessToken() ?: return
-        val device = _currentDevice.value ?: return
-        if (!vaultKeys.containsKey(currentKeyVersion)) {
-            saveVaultKey(CryptoEngine.generateRandomVaultKey(), 1)
-        }
-        _isBusy.value = true
         _activeError.value = null
+        _isBusy.value = true
         try {
-            _activePairing.value = apiClient.createPairing(token, device.id, currentKeyVersion)
+            scope.async {
+                val token = validAccessToken() ?: run {
+                    _activeError.value = "Please sign in first."
+                    return@async
+                }
+                if (_currentDevice.value == null) {
+                    initializeAfterAuth()
+                }
+                val device = _currentDevice.value ?: run {
+                    _activeError.value = _activeError.value ?: "Device registration is not complete yet."
+                    return@async
+                }
+                if (!vaultKeys.containsKey(currentKeyVersion)) {
+                    saveVaultKey(CryptoEngine.generateRandomVaultKey(), 1)
+                }
+                val created = apiClient.createPairing(token, device.id, currentKeyVersion)
+                _activePairing.value = created
+
+                pairingPollJob?.cancel()
+                pairingPollJob = scope.launch {
+                    repeat(150) {
+                        if (_activePairing.value?.pairingId != created.pairingId) return@launch
+                        delay(1200L)
+                        val latestToken = validAccessToken() ?: return@launch
+                        val status = runCatching { apiClient.getPairingStatus(latestToken, created.pairingId) }.getOrNull()
+                        if (status != null && status.status == "consumed" &&
+                            !status.targetDeviceId.isNullOrBlank() &&
+                            !status.targetPublicKey.isNullOrBlank()
+                        ) {
+                            completePairingSafely(status.id, status.targetDeviceId, status.targetPublicKey)
+                            return@launch
+                        }
+                        if (status != null && (status.status == "completed" || status.status == "expired")) {
+                            return@launch
+                        }
+                    }
+                }
+            }.await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            _activeError.value = e.message
+            _activeError.value = e.message ?: "Failed to create pairing code"
         } finally {
             _isBusy.value = false
         }
     }
 
     suspend fun joinPairing(qrOrCode: String): Boolean {
-        val token = validAccessToken() ?: return false
-        val device = _currentDevice.value ?: return false
-        val priv = secureStorage.loadBytes("device.privateKey") ?: return false
-
         _isBusy.value = true
         _activeError.value = null
         return try {
-            val trimmed = qrOrCode.trim()
-            var pairingToken: String? = null
-            var shortCode: String? = null
-            if (trimmed.startsWith("universalsync://")) {
-                pairingToken = Uri.parse(trimmed).getQueryParameter("token")
-            } else if (trimmed.uppercase().startsWith("USYNC-")) {
-                shortCode = trimmed.uppercase()
-            } else {
-                pairingToken = trimmed
-            }
-
-            val consumed = apiClient.consumePairing(
-                token = token,
-                pairingToken = pairingToken,
-                shortCode = shortCode,
-                targetDeviceId = device.id,
-                targetPublicKey = device.devicePublicKey,
-            )
-
-            repeat(30) {
-                val status = apiClient.getPairingStatus(token, consumed.id)
-                if (status.status == "completed" &&
-                    status.wrappedVaultKey != null &&
-                    status.wrapNonce != null
-                ) {
-                    val unwrapped = CryptoEngine.unwrapVaultKey(
-                        wrappedVaultKeyBase64 = status.wrappedVaultKey,
-                        wrapNonceBase64 = status.wrapNonce,
-                        myPrivateKey = priv,
-                        senderPublicKeyBase64 = status.sourcePublicKey,
-                        pairingId = status.id,
-                        senderDeviceId = status.sourceDeviceId,
-                        targetDeviceId = device.id,
-                        keyVersion = status.keyVersion,
-                    )
-                    saveVaultKey(unwrapped, status.keyVersion)
-                    _devices.value = apiClient.listDevices(token)
-                    NotificationHelper.notifyEvent(
-                        context,
-                        "Device Paired",
-                        "Encrypted clipboard vault established.",
-                        _settings.value.notificationsEnabled,
-                    )
-                    refreshHistoryFromServer()
-                    return true
+            scope.async {
+                val token = validAccessToken() ?: run {
+                    _activeError.value = "Your session expired. Please sign in again."
+                    return@async false
                 }
-                delay(500L)
-            }
-            _activeError.value = "Timed out waiting for key confirmation from source device."
-            false
+                if (_currentDevice.value == null) {
+                    initializeAfterAuth()
+                }
+                val device = _currentDevice.value ?: run {
+                    _activeError.value = _activeError.value ?: "Could not register this phone with the backend. Check network & server settings."
+                    return@async false
+                }
+                val priv = secureStorage.loadBytes("device.privateKey") ?: run {
+                    _activeError.value = "Device encryption key is missing. Try signing out and back in."
+                    return@async false
+                }
+
+                val trimmed = qrOrCode.trim()
+                var pairingToken: String? = null
+                var shortCode: String? = null
+                if (trimmed.startsWith("universalsync://")) {
+                    pairingToken = Uri.parse(trimmed).getQueryParameter("token")
+                } else if (trimmed.uppercase().startsWith("USYNC-")) {
+                    shortCode = trimmed.uppercase()
+                } else {
+                    pairingToken = trimmed
+                }
+
+                val consumed = apiClient.consumePairing(
+                    token = token,
+                    pairingToken = pairingToken,
+                    shortCode = shortCode,
+                    targetDeviceId = device.id,
+                    targetPublicKey = device.devicePublicKey,
+                )
+
+                repeat(30) {
+                    val status = apiClient.getPairingStatus(token, consumed.id)
+                    if (status.status == "completed" &&
+                        status.wrappedVaultKey != null &&
+                        status.wrapNonce != null
+                    ) {
+                        val unwrapped = CryptoEngine.unwrapVaultKey(
+                            wrappedVaultKeyBase64 = status.wrappedVaultKey,
+                            wrapNonceBase64 = status.wrapNonce,
+                            myPrivateKey = priv,
+                            senderPublicKeyBase64 = status.sourcePublicKey,
+                            pairingId = status.id,
+                            senderDeviceId = status.sourceDeviceId,
+                            targetDeviceId = device.id,
+                            keyVersion = status.keyVersion,
+                        )
+                        saveVaultKey(unwrapped, status.keyVersion)
+                        _devices.value = apiClient.listDevices(token)
+                        NotificationHelper.notifyEvent(
+                            context,
+                            "Device Paired",
+                            "Encrypted clipboard vault established.",
+                            _settings.value.notificationsEnabled,
+                        )
+                        refreshHistoryFromServer()
+                        return@async true
+                    }
+                    delay(500L)
+                }
+                _activeError.value = "Timed out waiting for key confirmation from the source device. Ensure the other device is open and online."
+                false
+            }.await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _activeError.value = e.message ?: "Pairing failed"
             false
@@ -1036,12 +1114,34 @@ class ClipboardSyncManager(
         val pairingId = payload.optString("pairingId")
         val targetDeviceId = payload.optString("targetDeviceId")
         val targetPublicKey = payload.optString("targetPublicKey")
-        val me = _currentDevice.value ?: return
-        val priv = secureStorage.loadBytes("device.privateKey") ?: return
-        val vaultKey = vaultKeys[currentKeyVersion] ?: return
-        val token = validAccessToken() ?: return
+        completePairingSafely(pairingId, targetDeviceId, targetPublicKey)
+    }
 
-        runCatching {
+    private suspend fun completePairingSafely(
+        pairingId: String,
+        targetDeviceId: String,
+        targetPublicKey: String,
+    ) {
+        if (pairingId.isBlank() || targetDeviceId.isBlank() || targetPublicKey.isBlank()) return
+        if (!inFlightPairingCompletions.add(pairingId)) return
+        val me = _currentDevice.value ?: run {
+            inFlightPairingCompletions.remove(pairingId)
+            return
+        }
+        val priv = secureStorage.loadBytes("device.privateKey") ?: run {
+            inFlightPairingCompletions.remove(pairingId)
+            return
+        }
+        val vaultKey = vaultKeys[currentKeyVersion] ?: run {
+            inFlightPairingCompletions.remove(pairingId)
+            return
+        }
+        val token = validAccessToken() ?: run {
+            inFlightPairingCompletions.remove(pairingId)
+            return
+        }
+
+        try {
             val (wrapped, nonce) = CryptoEngine.wrapVaultKey(
                 vaultKey = vaultKey,
                 myPrivateKey = priv,
@@ -1052,6 +1152,8 @@ class ClipboardSyncManager(
                 keyVersion = currentKeyVersion,
             )
             apiClient.completePairing(token, me.id, pairingId, wrapped, nonce, currentKeyVersion)
+            pairingPollJob?.cancel()
+            pairingPollJob = null
             _activePairing.value = null
             _devices.value = apiClient.listDevices(token)
             NotificationHelper.notifyEvent(
@@ -1060,7 +1162,13 @@ class ClipboardSyncManager(
                 "Paired device connected to your encrypted clipboard.",
                 _settings.value.notificationsEnabled,
             )
-        }.onFailure { _activeError.value = it.message }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _activeError.value = e.message
+        } finally {
+            inFlightPairingCompletions.remove(pairingId)
+        }
     }
 
     private suspend fun materializeDto(
@@ -1212,9 +1320,8 @@ class ClipboardSyncManager(
         return session.accessToken
     }
 
-    private fun persistSession(session: AuthSession) {
+    private fun saveSessionToStore(session: AuthSession) {
         authSession = session
-        _isAuthenticated.value = true
         val json = JSONObject().apply {
             put("accessToken", session.accessToken)
             put("refreshToken", session.refreshToken)
@@ -1223,6 +1330,11 @@ class ClipboardSyncManager(
             put("expiresAtEpochMs", session.expiresAtEpochMs)
         }
         secureStorage.saveString("auth.session", json.toString())
+    }
+
+    private fun persistSession(session: AuthSession) {
+        saveSessionToStore(session)
+        _isAuthenticated.value = true
     }
 
     private fun loadSessionFromVault() {

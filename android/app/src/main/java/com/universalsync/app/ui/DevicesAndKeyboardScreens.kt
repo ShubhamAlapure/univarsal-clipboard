@@ -94,6 +94,8 @@ fun PairedDevicesScreen(syncManager: ClipboardSyncManager) {
     val devices by syncManager.devices.collectAsState()
     val currentDevice by syncManager.currentDevice.collectAsState()
     val activePairing by syncManager.activePairing.collectAsState()
+    val isBusy by syncManager.isBusy.collectAsState()
+    val activeError by syncManager.activeError.collectAsState()
 
     var showCreateQrDialog by remember { mutableStateOf(false) }
     var showScanDialog by remember { mutableStateOf(false) }
@@ -237,7 +239,9 @@ fun PairedDevicesScreen(syncManager: ClipboardSyncManager) {
 
     if (showScanDialog) {
         QrScanAndJoinDialog(
-            onDismiss = { showScanDialog = false },
+            isBusy = isBusy,
+            errorMessage = activeError,
+            onDismiss = { if (!isBusy) showScanDialog = false },
             onCodeSubmit = { code ->
                 scope.launch {
                     val ok = syncManager.joinPairing(code)
@@ -283,6 +287,8 @@ fun PairedDevicesScreen(syncManager: ClipboardSyncManager) {
 
 @Composable
 private fun QrScanAndJoinDialog(
+    isBusy: Boolean,
+    errorMessage: String?,
     onDismiss: () -> Unit,
     onCodeSubmit: (String) -> Unit,
 ) {
@@ -305,6 +311,7 @@ private fun QrScanAndJoinDialog(
                 if (hasCameraPerm) {
                     CameraQrScannerBox(
                         onCodeDetected = { detected ->
+                            manualCode = detected
                             onCodeSubmit(detected)
                         },
                     )
@@ -321,18 +328,28 @@ private fun QrScanAndJoinDialog(
                     onValueChange = { manualCode = it },
                     label = { Text("Pairing Code (USYNC-XXXX-XXXX) or URI") },
                     singleLine = true,
+                    enabled = !isBusy,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        color = USColors.Danger,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                enabled = manualCode.isNotBlank(),
+                enabled = !isBusy && manualCode.isNotBlank(),
                 onClick = { onCodeSubmit(manualCode) },
-            ) { Text("Pair") }
+            ) {
+                Text(if (isBusy) "Pairing..." else "Pair")
+            }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(enabled = !isBusy, onClick = onDismiss) { Text("Cancel") }
         },
     )
 }
@@ -343,6 +360,7 @@ private fun CameraQrScannerBox(onCodeDetected: (String) -> Unit) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
     var alreadyHandled by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         onDispose { executor.shutdown() }
@@ -357,49 +375,51 @@ private fun CameraQrScannerBox(onCodeDetected: (String) -> Unit) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                val previewView = PreviewView(ctx)
+                val previewView = PreviewView(ctx).apply {
+                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                }
                 val future = ProcessCameraProvider.getInstance(ctx)
                 future.addListener({
-                    val provider = future.get()
-                    val preview = Preview.Builder().build().also {
-                        it.setSurfaceProvider(previewView.surfaceProvider)
-                    }
-                    val analysis = ImageAnalysis.Builder()
-                        .setTargetResolution(Size(640, 480))
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .build()
+                    try {
+                        val provider = future.get()
+                        val preview = Preview.Builder().build().also {
+                            it.setSurfaceProvider(previewView.surfaceProvider)
+                        }
+                        val analysis = ImageAnalysis.Builder()
+                            .setTargetResolution(Size(640, 480))
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .build()
 
-                    val reader = MultiFormatReader()
-                    analysis.setAnalyzer(executor) { imageProxy ->
-                        if (!alreadyHandled) {
-                            val plane = imageProxy.planes.firstOrNull()
-                            if (plane != null) {
-                                val buffer = plane.buffer
-                                val bytes = ByteArray(buffer.remaining())
-                                buffer.get(bytes)
-                                val source = PlanarYUVLuminanceSource(
-                                    bytes,
-                                    imageProxy.width,
-                                    imageProxy.height,
-                                    0,
-                                    0,
-                                    imageProxy.width,
-                                    imageProxy.height,
-                                    false,
-                                )
-                                val bitmap = BinaryBitmap(HybridBinarizer(source))
-                                val text = runCatching { reader.decode(bitmap).text }.getOrNull()
-                                if (!text.isNullOrBlank()) {
-                                    alreadyHandled = true
-                                    ContextCompat.getMainExecutor(ctx).execute {
-                                        onCodeDetected(text)
+                        val reader = MultiFormatReader()
+                        analysis.setAnalyzer(executor) { imageProxy ->
+                            if (!alreadyHandled) {
+                                val plane = imageProxy.planes.firstOrNull()
+                                if (plane != null) {
+                                    val buffer = plane.buffer
+                                    val bytes = ByteArray(buffer.remaining())
+                                    buffer.get(bytes)
+                                    val source = PlanarYUVLuminanceSource(
+                                        bytes,
+                                        imageProxy.width,
+                                        imageProxy.height,
+                                        0,
+                                        0,
+                                        imageProxy.width,
+                                        imageProxy.height,
+                                        false,
+                                    )
+                                    val bitmap = BinaryBitmap(HybridBinarizer(source))
+                                    val text = runCatching { reader.decode(bitmap).text }.getOrNull()
+                                    if (!text.isNullOrBlank()) {
+                                        alreadyHandled = true
+                                        ContextCompat.getMainExecutor(ctx).execute {
+                                            onCodeDetected(text)
+                                        }
                                     }
                                 }
                             }
+                            imageProxy.close()
                         }
-                        imageProxy.close()
-                    }
-                    runCatching {
                         provider.unbindAll()
                         provider.bindToLifecycle(
                             lifecycleOwner,
@@ -407,11 +427,23 @@ private fun CameraQrScannerBox(onCodeDetected: (String) -> Unit) {
                             preview,
                             analysis,
                         )
+                    } catch (e: Exception) {
+                        cameraError = e.message ?: "Camera unavailable"
                     }
                 }, ContextCompat.getMainExecutor(ctx))
                 previewView
             },
         )
+        if (!cameraError.isNullOrBlank()) {
+            Text(
+                text = "Camera unavailable: ${cameraError}\nEnter code manually below.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(12.dp),
+            )
+        }
     }
 }
 

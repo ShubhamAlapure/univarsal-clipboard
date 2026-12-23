@@ -32,7 +32,7 @@ data class DownloadedEncryptedImage(
 )
 
 class ApiClient(
-    @Volatile var baseUrl: String = "http://10.0.2.2:3001",
+    @Volatile var baseUrl: String = "https://universal-sync-backend.onrender.com",
     private val httpClient: OkHttpClient = OkHttpClient(),
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()

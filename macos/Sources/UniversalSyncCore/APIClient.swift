@@ -59,7 +59,10 @@ public final class APIClient: @unchecked Sendable {
     private let session: URLSession
     private let decoder: JSONDecoder
 
-    public init(baseURL: String = "http://127.0.0.1:3001", session: URLSession = .shared) {
+    public init(
+        baseURL: String = "https://universal-sync-backend.onrender.com",
+        session: URLSession = .shared
+    ) {
         self.baseURL = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
         self.session = session
         self.decoder = JSONDecoder()

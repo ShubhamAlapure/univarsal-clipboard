@@ -188,7 +188,7 @@ struct AuthView: View {
 
                 DisclosureGroup("Backend & Supabase Configuration", isExpanded: $showServerConfig) {
                     VStack(alignment: .leading, spacing: 8) {
-                        TextField("Backend URL (e.g. http://127.0.0.1:3001)", text: $backendURL)
+                        TextField("Backend URL (e.g. https://universal-sync-backend.onrender.com)", text: $backendURL)
                             .textFieldStyle(.roundedBorder)
                         TextField("Supabase Project URL", text: $supabaseURL)
                             .textFieldStyle(.roundedBorder)

@@ -21,7 +21,8 @@ class SettingsRepository(context: Context) {
     }
 
     fun loadConfiguration(): AppConfiguration = AppConfiguration(
-        backendBaseUrl = prefs.getString("backend_url", "http://10.0.2.2:3001") ?: "http://10.0.2.2:3001",
+        backendBaseUrl = prefs.getString("backend_url", "https://universal-sync-backend.onrender.com")
+            ?: "https://universal-sync-backend.onrender.com",
         supabaseUrl = prefs.getString("supabase_url", "https://gloldvljxvuvhqjvmlau.supabase.co")
             ?: "https://gloldvljxvuvhqjvmlau.supabase.co",
         supabasePublishableKey = prefs.getString(

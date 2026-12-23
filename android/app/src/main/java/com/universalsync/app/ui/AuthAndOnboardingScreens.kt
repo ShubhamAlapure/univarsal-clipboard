@@ -462,7 +462,7 @@ fun ServerConfigDialog(
                 OutlinedTextField(
                     value = backendUrl,
                     onValueChange = { backendUrl = it },
-                    label = { Text("Backend URL (e.g. http://10.0.2.2:3001)") },
+                    label = { Text("Backend URL (e.g. https://universal-sync-backend.onrender.com)") },
                     singleLine = true,
                 )
                 OutlinedTextField(

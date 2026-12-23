@@ -131,7 +131,7 @@ data class UserSettings(
 )
 
 data class AppConfiguration(
-    val backendBaseUrl: String = "http://10.0.2.2:3001",
+    val backendBaseUrl: String = "https://universal-sync-backend.onrender.com",
     val supabaseUrl: String = "https://gloldvljxvuvhqjvmlau.supabase.co",
     val supabasePublishableKey: String = "sb_publishable_9w7FtuaGfsoRL93CDRZcpg_J04NRCjy",
 )

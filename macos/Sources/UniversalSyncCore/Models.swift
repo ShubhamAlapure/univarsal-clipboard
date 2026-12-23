@@ -221,7 +221,7 @@ public struct AppConfiguration: Codable, Equatable, Sendable {
     public var globalShortcutsEnabled: Bool
 
     public static let defaults = AppConfiguration(
-        backendBaseURL: "http://127.0.0.1:3001",
+        backendBaseURL: "https://universal-sync-backend.onrender.com",
         supabaseURL: "https://gloldvljxvuvhqjvmlau.supabase.co",
         supabasePublishableKey: "sb_publishable_9w7FtuaGfsoRL93CDRZcpg_J04NRCjy",
         globalShortcutsEnabled: true

@@ -83,18 +83,11 @@ npm start
 
 Deploy behind a TLS-terminating reverse proxy (Nginx, Caddy, Fly.io, Railway, Render, or Cloud Run) with WebSocket upgrade headers (`Upgrade`, `Connection`) enabled for `/ws`.
 
-## 4. Deploying on Render (`render.yaml`)
+## 4. Live Render Deployment (`universal-sync-backend`)
 
-A Render Blueprint is included at `render.yaml` (targeting `rootDir: backend`, `singapore` region near `ap-south-1`, and `healthCheckPath: /health`).
-
-1. Initialize and push this repository to GitHub/GitLab (`.gitignore` already excludes `backend/.env` and build artifacts):
-   ```bash
-   git init && git add . && git commit -m "Initial Universal Sync"
-   ```
-2. In Render Dashboard, click **New + → Blueprint** and select the repository (or create a **Web Service** with `Root Directory: backend`, `Build Command: npm ci --include=dev && npm run build`, `Start Command: npm start`, `Health Check Path: /health`).
-   > Using `--include=dev` ensures `typescript` (`tsc`) installs even when `NODE_ENV=production` is set during build.
-3. Fill in the two secret environment variables prompted by Render (`sync: false`):
-   - `SUPABASE_SERVICE_ROLE_KEY`: your `sb_secret_...` key from **Supabase Dashboard → Settings → API Keys**.
-   - `DATABASE_URL`: copy the **Session pooler** URI from **Supabase Dashboard → Connect → Method: Session pooler** (not `db.<ref>.supabase.co`, because Render containers use IPv4 egress while Supabase direct DB hosts are IPv6-only unless the IPv4 add-on is enabled). TLS uses `backend/certs/prod-ca-2021.crt` automatically.
-4. Once live at `https://<your-service>.onrender.com`, set that URL as **Backend URL** in both the macOS and Android app Settings (clients automatically switch `https://` to `wss://` for `/ws`).
-   > Note: Render's `free` plan spins down after 15 minutes of inactivity (dropping idle `/ws` sockets until the next request); switch `plan` to `starter` for always-on WebSocket sync.
+The backend is deployed on Render (`singapore` region, linked to `https://github.com/ShubhamAlapure/univarsal-clipboard` `main`, `rootDir: backend`):
+- **Live Backend URL**: `https://universal-sync-backend.onrender.com` (`wss://universal-sync-backend.onrender.com/ws`)
+- **Service ID**: `srv-dclr8fflk1mc73brof6g`
+- **Database Connection on Render**: Uses Supabase's IPv4 Session Pooler (`aws-0-ap-south-1.pooler.supabase.com:5432`) with TLS verified against `backend/certs/prod-ca-2021.crt`, because `db.gloldvljxvuvhqjvmlau.supabase.co` is IPv6-only while Render containers use IPv4 egress.
+- **Blueprint / Manual Config**: Defined in [render.yaml](render.yaml) (`buildCommand: npm ci --include=dev && npm run build`, `startCommand: npm start`, `healthCheckPath: /health`, `TRUST_PROXY=1`). Both the macOS and Android apps default to `https://universal-sync-backend.onrender.com`.
+  > Note: Render's `free` plan spins down after 15 minutes of inactivity (dropping idle `/ws` sockets until the next request); switch `plan` to `starter` for always-on WebSocket sync.

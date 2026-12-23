@@ -219,6 +219,11 @@ class LocalSyncDatabase(context: Context) : SQLiteOpenHelper(
         writableDatabase.delete("pending_uploads", "id = ?", arrayOf(id))
     }
 
+    fun existingCachedImagePath(itemId: String, suffix: String): String? {
+        val target = File(imagesDir, "$itemId.$suffix")
+        return target.takeIf { it.exists() && it.length() > 0L }?.absolutePath
+    }
+
     fun saveCachedImage(itemId: String, suffix: String, data: ByteArray): String {
         val target = File(imagesDir, "$itemId.$suffix")
         target.writeBytes(data)

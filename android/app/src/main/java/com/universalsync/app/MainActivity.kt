@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             lifecycleScope.launch {
+                syncManager.setScreenInteractive(true)
                 syncManager.captureCurrentClipboard(explicitUserTrigger = false)
             }
         }

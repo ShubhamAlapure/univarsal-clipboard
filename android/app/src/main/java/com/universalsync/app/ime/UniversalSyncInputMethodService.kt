@@ -108,8 +108,9 @@ class UniversalSyncInputMethodService : InputMethodService() {
         controller.heightScale = syncManager.settings.value.keyboardHeightScale
         renderKeys()
 
-        // Capture latest system clipboard cleanly when IME window opens with user consent
+        // Wake sync cleanly if needed and capture latest system clipboard without duplicating unchanged items
         serviceScope.launch {
+            syncManager.setScreenInteractive(true)
             syncManager.captureCurrentClipboard(explicitUserTrigger = false)
         }
     }

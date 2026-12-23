@@ -18,9 +18,22 @@ import kotlin.math.pow
 class RealtimeClient(
     private val scope: CoroutineScope,
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .pingInterval(25, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .pingInterval(60, TimeUnit.SECONDS)
         .build(),
 ) {
+    @Volatile
+    private var interactive: Boolean = true
+
+    fun setInteractive(active: Boolean) {
+        interactive = active
+        if (!active) {
+            reconnectJob?.cancel()
+            reconnectJob = null
+        } else {
+            attempt = 0
+        }
+    }
     private var webSocket: WebSocket? = null
     private var reconnectJob: Job? = null
     @Volatile private var stopped = true
@@ -90,14 +103,14 @@ class RealtimeClient(
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                     onConnectionChanged?.invoke(false)
-                    if (code != 4003 && !stopped) {
+                    if (code != 4003 && !stopped && interactive) {
                         scheduleReconnect()
                     }
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     onConnectionChanged?.invoke(false)
-                    if (!stopped) {
+                    if (!stopped && interactive) {
                         scheduleReconnect()
                     }
                 }
@@ -106,12 +119,13 @@ class RealtimeClient(
     }
 
     private fun scheduleReconnect() {
+        if (!interactive || stopped) return
         reconnectJob?.cancel()
-        attempt = min(attempt + 1, 6)
-        val delayMs = (2.0.pow(attempt.toDouble()) * 1000.0).toLong()
+        attempt = min(attempt + 1, 8)
+        val delayMs = min((2.0.pow(attempt.toDouble()) * 1000.0).toLong(), 300_000L)
         reconnectJob = scope.launch(Dispatchers.IO) {
             delay(delayMs)
-            if (!stopped) openSocket()
+            if (!stopped && interactive) openSocket()
         }
     }
 }

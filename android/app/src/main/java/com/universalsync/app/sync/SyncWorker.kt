@@ -17,8 +17,12 @@ class SyncWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? UniversalSyncApp ?: return Result.failure()
-        app.syncManager.flushPendingQueue()
-        return if (app.syncManager.pendingUploadCount.value == 0) {
+        val manager = app.syncManager
+        if (!manager.isAuthenticated.value || !manager.hasVaultKey.value || !manager.settings.value.autoSyncEnabled) {
+            return Result.success()
+        }
+        manager.flushPendingQueue()
+        return if (manager.pendingUploadCount.value == 0 || runAttemptCount >= 5) {
             Result.success()
         } else {
             Result.retry()

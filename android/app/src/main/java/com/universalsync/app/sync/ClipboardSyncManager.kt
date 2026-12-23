@@ -10,6 +10,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
+import android.os.PowerManager
 import com.universalsync.app.BuildConfig
 import com.universalsync.app.crypto.AndroidKeyStoreVault
 import com.universalsync.app.crypto.CryptoEngine
@@ -128,6 +129,21 @@ class ClipboardSyncManager(
     private val inFlightPairingCompletions = Collections.synchronizedSet(mutableSetOf<String>())
     private var pairingPollJob: Job? = null
     private var listenerRegistered = false
+    @Volatile
+    private var isRealtimeConnected = false
+    @Volatile
+    private var isScreenInteractive = true
+    @Volatile
+    private var realtimeDisconnectedForIdle = false
+    @Volatile
+    private var lastRealtimeConnectAttemptMs = 0L
+    @Volatile
+    private var lastHistoryRefreshAtMs = 0L
+    @Volatile
+    private var historyRefreshInFlight = false
+    @Volatile
+    private var lastCapturedClipSignature: String? = null
+    private var screenOffDisconnectJob: Job? = null
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         scope.launch { captureCurrentClipboard(explicitUserTrigger = false) }
@@ -136,6 +152,10 @@ class ClipboardSyncManager(
     init {
         realtimeClient.onConnectionChanged = { connected ->
             scope.launch {
+                isRealtimeConnected = connected
+                if (connected) {
+                    realtimeDisconnectedForIdle = false
+                }
                 _connectionStatus.value = when {
                     !_settings.value.autoSyncEnabled -> ConnectionStatus.PAUSED
                     connected -> ConnectionStatus.ONLINE
@@ -143,7 +163,7 @@ class ClipboardSyncManager(
                 }
                 if (connected) {
                     flushPendingQueue()
-                    refreshHistoryFromServer()
+                    refreshHistoryFromServer(force = false)
                 }
             }
         }
@@ -264,7 +284,13 @@ class ClipboardSyncManager(
     suspend fun signOut() {
         pairingPollJob?.cancel()
         pairingPollJob = null
+        screenOffDisconnectJob?.cancel()
+        screenOffDisconnectJob = null
         inFlightPairingCompletions.clear()
+        isRealtimeConnected = false
+        realtimeDisconnectedForIdle = false
+        lastCapturedClipSignature = null
+        lastHistoryRefreshAtMs = 0L
         realtimeClient.disconnect()
         stopClipboardMonitoring()
         stopForegroundSyncService()
@@ -322,17 +348,29 @@ class ClipboardSyncManager(
 
             val devId = _currentDevice.value?.id
             if (devId != null) {
+                val interactiveNow = (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
+                isScreenInteractive = interactiveNow
+                realtimeClient.setInteractive(interactiveNow)
+
                 if (mergedSettings.autoSyncEnabled && _hasConsentedSync.value) {
                     _connectionStatus.value = ConnectionStatus.ONLINE
                     startClipboardMonitoring()
                     if (mergedSettings.foregroundServiceEnabled) startForegroundSyncService()
+                    if (interactiveNow) {
+                        lastRealtimeConnectAttemptMs = System.currentTimeMillis()
+                        realtimeDisconnectedForIdle = false
+                        realtimeClient.connect(apiClient.baseUrl, token, devId)
+                    } else {
+                        realtimeDisconnectedForIdle = true
+                    }
                 } else {
                     _connectionStatus.value = ConnectionStatus.PAUSED
                     stopClipboardMonitoring()
                     stopForegroundSyncService()
+                    realtimeClient.disconnect()
+                    realtimeDisconnectedForIdle = false
                 }
-                realtimeClient.connect(apiClient.baseUrl, token, devId)
-                refreshHistoryFromServer()
+                refreshHistoryFromServer(force = false)
                 flushPendingQueue()
             }
         } catch (e: CancellationException) {
@@ -425,18 +463,61 @@ class ClipboardSyncManager(
         runCatching { context.stopService(Intent(context, ClipboardForegroundService::class.java)) }
     }
 
+    fun setScreenInteractive(active: Boolean) {
+        isScreenInteractive = active
+        realtimeClient.setInteractive(active)
+        if (active) {
+            screenOffDisconnectJob?.cancel()
+            screenOffDisconnectJob = null
+            ensureRealtimeConnected()
+        } else {
+            if (screenOffDisconnectJob?.isActive == true) return
+            screenOffDisconnectJob = scope.launch {
+                delay(15_000L)
+                if (!isScreenInteractive) {
+                    realtimeDisconnectedForIdle = true
+                    isRealtimeConnected = false
+                    lastHistoryRefreshAtMs = 0L
+                    realtimeClient.disconnect()
+                }
+            }
+        }
+    }
+
+    fun ensureRealtimeConnected() {
+        if (!_isAuthenticated.value || !_settings.value.autoSyncEnabled || !_hasConsentedSync.value) return
+        if (!isScreenInteractive || isRealtimeConnected) return
+        val now = System.currentTimeMillis()
+        if (!realtimeDisconnectedForIdle && now - lastRealtimeConnectAttemptMs < 10_000L) return
+        lastRealtimeConnectAttemptMs = now
+        scope.launch {
+            val token = validAccessToken() ?: return@launch
+            val devId = _currentDevice.value?.id ?: return@launch
+            if (!_isAuthenticated.value || !_settings.value.autoSyncEnabled || !_hasConsentedSync.value) return@launch
+            if (!isScreenInteractive || isRealtimeConnected) return@launch
+            realtimeDisconnectedForIdle = false
+            realtimeClient.connect(apiClient.baseUrl, token, devId)
+        }
+    }
+
     suspend fun updateSettings(updated: UserSettings) {
         _settings.value = updated
         settingsRepo.saveLocalSettings(updated)
 
         if (updated.autoSyncEnabled && _hasConsentedSync.value) {
             startClipboardMonitoring()
-            _connectionStatus.value = ConnectionStatus.ONLINE
+            _connectionStatus.value = if (isRealtimeConnected) ConnectionStatus.ONLINE else ConnectionStatus.OFFLINE
             if (updated.foregroundServiceEnabled) startForegroundSyncService()
             else stopForegroundSyncService()
+            ensureRealtimeConnected()
         } else {
+            screenOffDisconnectJob?.cancel()
+            screenOffDisconnectJob = null
             stopClipboardMonitoring()
             stopForegroundSyncService()
+            isRealtimeConnected = false
+            realtimeDisconnectedForIdle = false
+            realtimeClient.disconnect()
             _connectionStatus.value = ConnectionStatus.PAUSED
         }
 
@@ -466,22 +547,29 @@ class ClipboardSyncManager(
         if (desc?.extras?.getBoolean(EXTRA_REMOTE_ORIGIN, false) == true) return
         if (currentSettings.sensitiveContentFilter && SensitiveContentDetector.isClipMarkedSensitive(desc)) return
 
+        val clipTimestamp = desc?.timestamp ?: 0L
         val item = clip.getItemAt(0)
         val uri = item.uri
         if (uri != null && (desc?.hasMimeType("image/*") == true || context.contentResolver.getType(uri)?.startsWith("image/") == true)) {
             if (!currentSettings.imageSyncEnabled && !explicitUserTrigger) return
+            val signature = "img:$clipTimestamp:$uri"
+            if (!explicitUserTrigger && signature == lastCapturedClipSignature) return
             val processed = ImagePipeline.readImageFromUri(context, uri) ?: return
-            handleLocalImageCapture(processed)
+            lastCapturedClipSignature = signature
+            handleLocalImageCapture(processed, force = explicitUserTrigger)
             return
         }
 
         val text = item.coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() } ?: return
         if (!currentSettings.textSyncEnabled && !explicitUserTrigger) return
+        val signature = "txt:$clipTimestamp:${text.length}:${text.hashCode()}"
+        if (!explicitUserTrigger && signature == lastCapturedClipSignature) return
         if (currentSettings.sensitiveContentFilter && SensitiveContentDetector.looksLikeSensitiveText(text)) return
-        handleLocalTextCapture(text)
+        lastCapturedClipSignature = signature
+        handleLocalTextCapture(text, force = explicitUserTrigger)
     }
 
-    suspend fun handleLocalTextCapture(text: String) {
+    suspend fun handleLocalTextCapture(text: String, force: Boolean = false) {
         val device = _currentDevice.value ?: return
         val userId = _userProfile.value?.id ?: return
         val vaultKey = vaultKeys[currentKeyVersion] ?: return
@@ -489,7 +577,7 @@ class ClipboardSyncManager(
         val contentType = classifyText(text)
         val raw = text.toByteArray(Charsets.UTF_8)
         val hash = CryptoEngine.computeDedupHash(vaultKey, contentType, raw)
-        if (isRemoteHash(hash)) return
+        if (!force && (isRemoteHash(hash) || _clipboardItems.value.firstOrNull()?.contentHash == hash)) return
 
         val itemId = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
@@ -562,13 +650,13 @@ class ClipboardSyncManager(
         SyncWorker.scheduleFlush(context, requireUnmetered = false)
     }
 
-    suspend fun handleLocalImageCapture(img: ProcessedAndroidImage) {
+    suspend fun handleLocalImageCapture(img: ProcessedAndroidImage, force: Boolean = false) {
         val device = _currentDevice.value ?: return
         val userId = _userProfile.value?.id ?: return
         val vaultKey = vaultKeys[currentKeyVersion] ?: return
 
         val hash = CryptoEngine.computeDedupHash(vaultKey, ClipboardContentType.IMAGE, img.bytes)
-        if (isRemoteHash(hash)) return
+        if (!force && (isRemoteHash(hash) || _clipboardItems.value.firstOrNull()?.contentHash == hash)) return
 
         val itemId = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
@@ -732,18 +820,24 @@ class ClipboardSyncManager(
         _pendingUploadCount.value = localDb.loadPendingUploads().size
     }
 
-    suspend fun refreshHistoryFromServer() {
+    suspend fun refreshHistoryFromServer(force: Boolean = true) {
+        if (historyRefreshInFlight) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastHistoryRefreshAtMs < 30_000L) return
         val token = validAccessToken() ?: return
         val device = _currentDevice.value ?: return
+        historyRefreshInFlight = true
         try {
-            val remote = apiClient.listClipboardItems(token, device.id, limit = 100)
+            val remote = apiClient.listClipboardItems(token, device.id, limit = 50)
             val materialized = mutableListOf<LocalClipboardItem>()
             for (dto in remote) {
                 materializeDto(dto, token, device.id, writeToSystem = false)?.let { materialized.add(it) }
             }
             localDb.replaceSyncedItems(materialized)
             _clipboardItems.value = localDb.loadHistory()
-            _lastSyncAtMs.value = System.currentTimeMillis()
+            val finishedAt = System.currentTimeMillis()
+            _lastSyncAtMs.value = finishedAt
+            lastHistoryRefreshAtMs = finishedAt
         } catch (e: ApiException) {
             if (e.errorCode == "DEVICE_REVOKED") {
                 _activeError.value = "This device was revoked from your account."
@@ -751,6 +845,8 @@ class ClipboardSyncManager(
             }
         } catch (_: Exception) {
             // Keep cached SQLite history when offline
+        } finally {
+            historyRefreshInFlight = false
         }
     }
 
@@ -1230,23 +1326,29 @@ class ClipboardSyncManager(
         recordRemoteHash(dto.contentHash)
 
         if (dto.contentType == ClipboardContentType.IMAGE) {
-            var thumbPath: String? = null
-            var fullPath: String? = null
-            runCatching {
-                val resp = apiClient.downloadEncryptedImage(token, deviceId, dto.id, variant = "thumbnail")
-                val plainThumb = CryptoEngine.decryptClipboardData(
-                    vaultKey, resp.data, resp.nonceBase64, dto.id, dto.userId, sourceDev, ClipboardContentType.IMAGE, dto.keyVersion,
-                )
-                thumbPath = localDb.saveCachedImage(dto.id, "thumb.jpg", plainThumb)
-            }
-            if (writeToSystem) {
+            var thumbPath: String? = localDb.existingCachedImagePath(dto.id, "thumb.jpg")
+            var fullPath: String? = localDb.existingCachedImagePath(dto.id, "img")
+            if (thumbPath == null) {
                 runCatching {
-                    val resp = apiClient.downloadEncryptedImage(token, deviceId, dto.id, variant = "full")
-                    val plain = CryptoEngine.decryptClipboardData(
+                    val resp = apiClient.downloadEncryptedImage(token, deviceId, dto.id, variant = "thumbnail")
+                    val plainThumb = CryptoEngine.decryptClipboardData(
                         vaultKey, resp.data, resp.nonceBase64, dto.id, dto.userId, sourceDev, ClipboardContentType.IMAGE, dto.keyVersion,
                     )
-                    fullPath = localDb.saveCachedImage(dto.id, "img", plain)
-                    ImagePipeline.getShareableUriForFile(context, fullPath!!, dto.mimeType)?.let { uri ->
+                    thumbPath = localDb.saveCachedImage(dto.id, "thumb.jpg", plainThumb)
+                }
+            }
+            if (writeToSystem) {
+                if (fullPath == null) {
+                    runCatching {
+                        val resp = apiClient.downloadEncryptedImage(token, deviceId, dto.id, variant = "full")
+                        val plain = CryptoEngine.decryptClipboardData(
+                            vaultKey, resp.data, resp.nonceBase64, dto.id, dto.userId, sourceDev, ClipboardContentType.IMAGE, dto.keyVersion,
+                        )
+                        fullPath = localDb.saveCachedImage(dto.id, "img", plain)
+                    }
+                }
+                fullPath?.let { path ->
+                    ImagePipeline.getShareableUriForFile(context, path, dto.mimeType)?.let { uri ->
                         writeImageUriToSystemClipboard(uri, dto.id)
                     }
                 }

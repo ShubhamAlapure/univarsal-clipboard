@@ -1,0 +1,42 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+build/
+.build/
+*.log
+*.apk
+*.aab
+*.ap_
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+local_storage/
+
+# Android
+android/.gradle/
+android/.idea/
+android/local.properties
+android/**/build/
+android/captures/
+
+# macOS / Xcode
+macos/.build/
+macos/.swiftpm/
+macos/build/
+macos/DerivedData/
+macos/xcuserdata/
+macos/*.xcodeproj/xcuserdata/
+macos/*.xcodeproj/project.xcworkspace/xcuserdata/
+
+# OS
+.DS_Store
+Thumbs.db

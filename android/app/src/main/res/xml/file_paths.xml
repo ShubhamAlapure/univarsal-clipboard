@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="cached_clipboard_images" path="cached_images/" />
+    <cache-path name="shared_clipboard_images" path="shared_images/" />
+</paths>

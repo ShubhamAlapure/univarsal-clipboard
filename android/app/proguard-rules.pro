@@ -1,0 +1,4 @@
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-keepclassmembers class com.universalsync.app.data.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**

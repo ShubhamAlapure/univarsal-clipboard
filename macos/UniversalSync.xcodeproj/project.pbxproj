@@ -1,0 +1,289 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000010000000000000001 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001 /* Models.swift */; };
+		A10000020000000000000002 /* CryptoEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000002 /* CryptoEngine.swift */; };
+		A10000030000000000000003 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000003 /* KeychainStore.swift */; };
+		A10000040000000000000004 /* SupabaseAuthClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000040000000000000004 /* SupabaseAuthClient.swift */; };
+		A10000050000000000000005 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000050000000000000005 /* APIClient.swift */; };
+		A10000060000000000000006 /* RealtimeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000060000000000000006 /* RealtimeClient.swift */; };
+		A10000070000000000000007 /* SensitiveContentFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000070000000000000007 /* SensitiveContentFilter.swift */; };
+		A10000080000000000000008 /* ImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000080000000000000008 /* ImageProcessor.swift */; };
+		A10000090000000000000009 /* ClipboardMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000090000000000000009 /* ClipboardMonitor.swift */; };
+		A100000A000000000000000A /* OfflineQueueStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000A000000000000000A /* OfflineQueueStore.swift */; };
+		A100000B000000000000000B /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000B000000000000000B /* NotificationManager.swift */; };
+		A100000C000000000000000C /* SyncCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000C000000000000000C /* SyncCoordinator.swift */; };
+		A100000D000000000000000D /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000D000000000000000D /* Theme.swift */; };
+		A100000E000000000000000E /* HotkeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000E000000000000000E /* HotkeyManager.swift */; };
+		A100000F000000000000000F /* LaunchAtLoginManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000F000000000000000F /* LaunchAtLoginManager.swift */; };
+		A10000100000000000000010 /* QRUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000100000000000000010 /* QRUtils.swift */; };
+		A10000110000000000000011 /* MenuBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000110000000000000011 /* MenuBarController.swift */; };
+		A10000120000000000000012 /* OnboardingAndAuthViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000120000000000000012 /* OnboardingAndAuthViews.swift */; };
+		A10000130000000000000013 /* DashboardAndHistoryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000130000000000000013 /* DashboardAndHistoryViews.swift */; };
+		A10000140000000000000014 /* DevicesAndPairingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000140000000000000014 /* DevicesAndPairingViews.swift */; };
+		A10000150000000000000015 /* SettingsPrivacyAboutViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000150000000000000015 /* SettingsPrivacyAboutViews.swift */; };
+		A10000160000000000000016 /* UniversalSyncAppMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000160000000000000016 /* UniversalSyncAppMain.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		B10000000000000000000000 /* Universal Sync.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Universal Sync.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000010000000000000001 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		B10000020000000000000002 /* CryptoEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoEngine.swift; sourceTree = "<group>"; };
+		B10000030000000000000003 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		B10000040000000000000004 /* SupabaseAuthClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupabaseAuthClient.swift; sourceTree = "<group>"; };
+		B10000050000000000000005 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		B10000060000000000000006 /* RealtimeClient.swift */ = {isa = PBXBuildFile; lastKnownFileType = sourcecode.swift; path = RealtimeClient.swift; sourceTree = "<group>"; };
+		B10000070000000000000007 /* SensitiveContentFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensitiveContentFilter.swift; sourceTree = "<group>"; };
+		B10000080000000000000008 /* ImageProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessor.swift; sourceTree = "<group>"; };
+		B10000090000000000000009 /* ClipboardMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardMonitor.swift; sourceTree = "<group>"; };
+		B100000A000000000000000A /* OfflineQueueStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineQueueStore.swift; sourceTree = "<group>"; };
+		B100000B000000000000000B /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		B100000C000000000000000C /* SyncCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCoordinator.swift; sourceTree = "<group>"; };
+		B100000D000000000000000D /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		B100000E000000000000000E /* HotkeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyManager.swift; sourceTree = "<group>"; };
+		B100000F000000000000000F /* LaunchAtLoginManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLoginManager.swift; sourceTree = "<group>"; };
+		B10000100000000000000010 /* QRUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRUtils.swift; sourceTree = "<group>"; };
+		B10000110000000000000011 /* MenuBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarController.swift; sourceTree = "<group>"; };
+		B10000120000000000000012 /* OnboardingAndAuthViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingAndAuthViews.swift; sourceTree = "<group>"; };
+		B10000130000000000000013 /* DashboardAndHistoryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardAndHistoryViews.swift; sourceTree = "<group>"; };
+		B10000140000000000000014 /* DevicesAndPairingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicesAndPairingViews.swift; sourceTree = "<group>"; };
+		B10000150000000000000015 /* SettingsPrivacyAboutViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPrivacyAboutViews.swift; sourceTree = "<group>"; };
+		B10000160000000000000016 /* UniversalSyncAppMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UniversalSyncAppMain.swift; sourceTree = "<group>"; };
+		B10000170000000000000017 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		C10000000000000000000000 = {
+			isa = PBXGroup;
+			children = (
+				C10000010000000000000001 /* Sources */,
+				C10000040000000000000004 /* Resources */,
+				C10000050000000000000005 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C10000010000000000000001 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				C10000020000000000000002 /* UniversalSyncCore */,
+				C10000030000000000000003 /* UniversalSyncApp */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		C10000020000000000000002 /* UniversalSyncCore */ = {
+			isa = PBXGroup;
+			children = (
+				B10000010000000000000001 /* Models.swift */,
+				B10000020000000000000002 /* CryptoEngine.swift */,
+				B10000030000000000000003 /* KeychainStore.swift */,
+				B10000040000000000000004 /* SupabaseAuthClient.swift */,
+				B10000050000000000000005 /* APIClient.swift */,
+				B10000060000000000000006 /* RealtimeClient.swift */,
+				B10000070000000000000007 /* SensitiveContentFilter.swift */,
+				B10000080000000000000008 /* ImageProcessor.swift */,
+				B10000090000000000000009 /* ClipboardMonitor.swift */,
+				B100000A000000000000000A /* OfflineQueueStore.swift */,
+				B100000B000000000000000B /* NotificationManager.swift */,
+				B100000C000000000000000C /* SyncCoordinator.swift */,
+			);
+			path = UniversalSyncCore;
+			sourceTree = "<group>";
+		};
+		C10000030000000000000003 /* UniversalSyncApp */ = {
+			isa = PBXGroup;
+			children = (
+				B100000D000000000000000D /* Theme.swift */,
+				B100000E000000000000000E /* HotkeyManager.swift */,
+				B100000F000000000000000F /* LaunchAtLoginManager.swift */,
+				B10000100000000000000010 /* QRUtils.swift */,
+				B10000110000000000000011 /* MenuBarController.swift */,
+				B10000120000000000000012 /* OnboardingAndAuthViews.swift */,
+				B10000130000000000000013 /* DashboardAndHistoryViews.swift */,
+				B10000140000000000000014 /* DevicesAndPairingViews.swift */,
+				B10000150000000000000015 /* SettingsPrivacyAboutViews.swift */,
+				B10000160000000000000016 /* UniversalSyncAppMain.swift */,
+			);
+			path = UniversalSyncApp;
+			sourceTree = "<group>";
+		};
+		C10000040000000000000004 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				B10000170000000000000017 /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		C10000050000000000000005 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000000 /* Universal Sync.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D10000000000000000000000 /* UniversalSync */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E10000020000000000000002 /* Build configuration list for PBXNativeTarget "UniversalSync" */;
+			buildPhases = (
+				F10000010000000000000001 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = UniversalSync;
+			productName = "Universal Sync";
+			productReference = B10000000000000000000000 /* Universal Sync.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		P10000000000000000000000 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = E10000010000000000000001 /* Build configuration list for PBXProject "UniversalSync" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C10000000000000000000000;
+			productRefGroup = C10000050000000000000005 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D10000000000000000000000 /* UniversalSync */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F10000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000010000000000000001 /* Models.swift in Sources */,
+				A10000020000000000000002 /* CryptoEngine.swift in Sources */,
+				A10000030000000000000003 /* KeychainStore.swift in Sources */,
+				A10000040000000000000004 /* SupabaseAuthClient.swift in Sources */,
+				A10000050000000000000005 /* APIClient.swift in Sources */,
+				A10000060000000000000006 /* RealtimeClient.swift in Sources */,
+				A10000070000000000000007 /* SensitiveContentFilter.swift in Sources */,
+				A10000080000000000000008 /* ImageProcessor.swift in Sources */,
+				A10000090000000000000009 /* ClipboardMonitor.swift in Sources */,
+				A100000A000000000000000A /* OfflineQueueStore.swift in Sources */,
+				A100000B000000000000000B /* NotificationManager.swift in Sources */,
+				A100000C000000000000000C /* SyncCoordinator.swift in Sources */,
+				A100000D000000000000000D /* Theme.swift in Sources */,
+				A100000E000000000000000E /* HotkeyManager.swift in Sources */,
+				A100000F000000000000000F /* LaunchAtLoginManager.swift in Sources */,
+				A10000100000000000000010 /* QRUtils.swift in Sources */,
+				A10000110000000000000011 /* MenuBarController.swift in Sources */,
+				A10000120000000000000012 /* OnboardingAndAuthViews.swift in Sources */,
+				A10000130000000000000013 /* DashboardAndHistoryViews.swift in Sources */,
+				A10000140000000000000014 /* DevicesAndPairingViews.swift in Sources */,
+				A10000150000000000000015 /* SettingsPrivacyAboutViews.swift in Sources */,
+				A10000160000000000000016 /* UniversalSyncAppMain.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		G10000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.9;
+			};
+			name = Debug;
+		};
+		G10000020000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				SDKROOT = macosx;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.9;
+			};
+			name = Release;
+		};
+		G10000030000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.universalsync.mac;
+				PRODUCT_NAME = "Universal Sync";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		G10000040000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.universalsync.mac;
+				PRODUCT_NAME = "Universal Sync";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		E10000010000000000000001 /* Build configuration list for PBXProject "UniversalSync" */ = {
+			isa = PBXConfigurationList;
+			buildConfigurations = (
+				G10000010000000000000001 /* Debug */,
+				G10000020000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E10000020000000000000002 /* Build configuration list for PBXNativeTarget "UniversalSync" */ = {
+			isa = PBXConfigurationList;
+			buildConfigurations = (
+				G10000030000000000000003 /* Debug */,
+				G10000040000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+	};
+	rootObject = P10000000000000000000000 /* Project object */;
+}

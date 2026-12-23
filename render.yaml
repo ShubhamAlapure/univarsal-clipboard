@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: universal-sync-backend
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: TRUST_PROXY
+        value: "1"
+      - key: SUPABASE_URL
+        value: https://gloldvljxvuvhqjvmlau.supabase.co
+      - key: SUPABASE_PUBLISHABLE_KEY
+        value: sb_publishable_9w7FtuaGfsoRL93CDRZcpg_J04NRCjy
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: STORAGE_PROVIDER
+        value: supabase
+      - key: SUPABASE_STORAGE_BUCKET
+        value: clipboard-images
+      - key: MAX_IMAGE_SIZE_BYTES
+        value: "26214400"
+      - key: CLIPBOARD_MAX_TEXT_BYTES
+        value: "1048576"
+      - key: DEFAULT_RETENTION_DAYS
+        value: "7"
+      - key: AUTH_MODE
+        value: supabase
+      - key: ALLOWED_ORIGINS
+        value: "*"

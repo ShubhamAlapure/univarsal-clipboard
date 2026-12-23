@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Universal Sync</string>
+    <string name="ime_name">Universal Sync Keyboard</string>
+    <string name="subtype_en_us">English (US) · Clipboard Sync</string>
+</resources>

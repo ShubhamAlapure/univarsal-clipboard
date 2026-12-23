@@ -186,6 +186,7 @@ public final class SyncCoordinator: ObservableObject {
         vaultKeysByVersion.removeAll()
         currentKeyVersion = 1
         hasVaultKey = false
+        activePairingSession = nil
         isAuthenticated = false
         currentDevice = nil
         userProfile = nil
@@ -359,14 +360,33 @@ public final class SyncCoordinator: ObservableObject {
         }
     }
 
+    public func clearActivePairingSession() {
+        pairingPollTask?.cancel()
+        pairingPollTask = nil
+        activePairingSession = nil
+    }
+
     public func startPairingSession() async {
-        guard let token = await validAccessToken(), let device = currentDevice else { return }
-        if vaultKeysByVersion[currentKeyVersion] == nil {
-            saveVaultKey(CryptoEngine.generateRandomVaultKey(), version: 1)
-        }
-        isBusy = true
+        activePairingSession = nil
+        pairingPollTask?.cancel()
+        pairingPollTask = nil
         activeError = nil
+        isBusy = true
         defer { isBusy = false }
+        guard let token = await validAccessToken() else {
+            activeError = "Please sign in first."
+            return
+        }
+        if currentDevice == nil {
+            await initializeAfterAuth()
+        }
+        guard let device = currentDevice else {
+            activeError = activeError ?? "Device registration not complete yet."
+            return
+        }
+        if vaultKeysByVersion[currentKeyVersion] == nil {
+            saveVaultKey(CryptoEngine.generateRandomVaultKey(), version: 1, makeActive: true)
+        }
         do {
             let session = try await apiClient.createPairing(
                 token: token,
@@ -1291,7 +1311,11 @@ public final class SyncCoordinator: ObservableObject {
         retryTimer?.invalidate()
         retryTimer = Timer.scheduledTimer(withTimeInterval: 8.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                await self?.flushPendingQueue()
+                guard let self else { return }
+                await self.flushPendingQueue()
+                if self.isAuthenticated {
+                    await self.refreshDevices()
+                }
             }
         }
     }

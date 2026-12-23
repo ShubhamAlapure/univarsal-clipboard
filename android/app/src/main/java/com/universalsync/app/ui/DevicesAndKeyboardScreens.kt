@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.LaptopMac
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -156,6 +157,9 @@ fun PairedDevicesScreen(syncManager: ClipboardSyncManager) {
                 Spacer(Modifier.width(6.dp))
                 Text("Scan / Enter")
             }
+            IconButton(onClick = { scope.launch { syncManager.refreshDevices() } }) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh devices")
+            }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -218,12 +222,21 @@ fun PairedDevicesScreen(syncManager: ClipboardSyncManager) {
 
     if (showCreateQrDialog) {
         AlertDialog(
-            onDismissRequest = { showCreateQrDialog = false },
+            onDismissRequest = {
+                syncManager.clearActivePairing()
+                showCreateQrDialog = false
+            },
             title = { Text("Pair Another Device") },
             text = {
                 val pairing = activePairing
                 if (pairing == null) {
-                    Text("Generating single-use pairing token...")
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (isBusy) "Generating fresh single-use pairing token..."
+                            else (activeError ?: "Unable to generate pairing token."),
+                            color = if (!isBusy && !activeError.isNullOrBlank()) USColors.Danger else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 } else {
                     val qrBmp = remember(pairing.qrPayload) { generateQrBitmap(pairing.qrPayload, 520) }
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -251,7 +264,16 @@ fun PairedDevicesScreen(syncManager: ClipboardSyncManager) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showCreateQrDialog = false }) { Text("Close") }
+                TextButton(
+                    enabled = !isBusy,
+                    onClick = { scope.launch { syncManager.startPairing() } },
+                ) { Text("New Code") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    syncManager.clearActivePairing()
+                    showCreateQrDialog = false
+                }) { Text("Close") }
             },
         )
     }

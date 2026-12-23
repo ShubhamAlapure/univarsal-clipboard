@@ -24,6 +24,13 @@ struct DeviceManagementView: View {
                     }
                     Spacer()
                     Button {
+                        Task { await coordinator.refreshDevices() }
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
                         showPairingSheet = true
                     } label: {
                         Label("Pair Device", systemImage: "qrcode")
@@ -192,18 +199,36 @@ struct PairingSheetView: View {
                         Text("Single-use token · Expires in 5 minutes · X25519 key exchange automatic")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
+                        Button("Generate New Code") {
+                            Task { await coordinator.startPairingSession() }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(coordinator.isBusy)
                     }
                 } else {
                     VStack(spacing: 12) {
-                        Text("Generate a single-use pairing QR code to link your Android phone or another Mac.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                        Button("Generate Pairing Code") {
-                            Task { await coordinator.startPairingSession() }
+                        if coordinator.isBusy {
+                            ProgressView()
+                            Text("Creating single-use pairing code...")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Generate a single-use pairing QR code to link your Android phone or another Mac.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                            if let err = coordinator.activeError {
+                                Text(err)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.red)
+                                    .multilineTextAlignment(.center)
+                            }
+                            Button("Generate Pairing Code") {
+                                Task { await coordinator.startPairingSession() }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(USTheme.accent)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(USTheme.accent)
                     }
                     .padding(.vertical, 40)
                 }
@@ -274,9 +299,10 @@ struct PairingSheetView: View {
         .padding(24)
         .frame(width: 480)
         .task {
-            if coordinator.activePairingSession == nil {
-                await coordinator.startPairingSession()
-            }
+            await coordinator.startPairingSession()
+        }
+        .onDisappear {
+            coordinator.clearActivePairingSession()
         }
     }
 

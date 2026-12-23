@@ -274,6 +274,7 @@ class ClipboardSyncManager(
         vaultKeys.clear()
         currentKeyVersion = 1
         _hasVaultKey.value = false
+        _activePairing.value = null
         _isAuthenticated.value = false
         _currentDevice.value = null
         _userProfile.value = null
@@ -753,8 +754,17 @@ class ClipboardSyncManager(
         }
     }
 
+    fun clearActivePairing() {
+        pairingPollJob?.cancel()
+        pairingPollJob = null
+        _activePairing.value = null
+    }
+
     suspend fun startPairing() {
         _activeError.value = null
+        _activePairing.value = null
+        pairingPollJob?.cancel()
+        pairingPollJob = null
         _isBusy.value = true
         try {
             scope.async {
@@ -770,7 +780,7 @@ class ClipboardSyncManager(
                     return@async
                 }
                 if (!vaultKeys.containsKey(currentKeyVersion)) {
-                    saveVaultKey(CryptoEngine.generateRandomVaultKey(), 1)
+                    saveVaultKey(CryptoEngine.generateRandomVaultKey(), 1, makeActive = true)
                 }
                 val created = apiClient.createPairing(token, device.id, currentKeyVersion)
                 _activePairing.value = created

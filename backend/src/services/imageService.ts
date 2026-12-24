@@ -280,4 +280,46 @@ export class ImageService {
 
     return { deletedId: itemId };
   }
+
+  async clearAllImages(userId: string, includePinned: boolean, deviceId?: string) {
+    const deleted = await this.clipboardRepo.clearImagesForUser(userId, includePinned);
+    const activePaths = new Set(await this.clipboardRepo.listActiveStoragePaths(userId));
+    const listedPaths = await this.storage.listObjects(userId);
+
+    const pathsToDelete = new Set<string>();
+    for (const item of deleted) {
+      if (item.storagePath) pathsToDelete.add(item.storagePath);
+      if (item.thumbnailPath) pathsToDelete.add(item.thumbnailPath);
+    }
+    for (const p of listedPaths) {
+      if (!activePaths.has(p)) {
+        pathsToDelete.add(p);
+      }
+    }
+
+    if (pathsToDelete.size > 0) {
+      await this.storage.deleteObjects([...pathsToDelete]);
+    }
+
+    const storageUsageBytes = await this.clipboardRepo.getStorageUsageBytes(userId);
+
+    await this.realtimeHub.broadcast({
+      event: 'images.cleared',
+      userId,
+      sourceDeviceId: deviceId ?? null,
+      timestamp: new Date().toISOString(),
+      payload: {
+        includePinned,
+        deletedCount: deleted.length,
+        deletedStorageObjects: pathsToDelete.size,
+        storageUsageBytes,
+      },
+    });
+
+    return {
+      deletedCount: deleted.length,
+      deletedStorageObjects: pathsToDelete.size,
+      storageUsageBytes,
+    };
+  }
 }

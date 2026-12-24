@@ -218,6 +218,11 @@ struct ClipboardHistoryView: View {
     @State private var isBulkSelectMode = false
     @State private var previewImageItem: LocalClipboardItem?
     @State private var confirmClear = false
+    @State private var confirmEmptyImages = false
+
+    private var pinnedImageCount: Int {
+        coordinator.clipboardItems.filter { $0.contentType == .image && $0.isPinned }.count
+    }
 
     private var filteredItems: [LocalClipboardItem] {
         coordinator.clipboardItems.filter { item in
@@ -307,6 +312,16 @@ struct ClipboardHistoryView: View {
                         .buttonStyle(.plain)
                     }
                     Spacer()
+                    if filter == .images {
+                        Button(role: .destructive) {
+                            confirmEmptyImages = true
+                        } label: {
+                            Label("Empty Stored Screenshots", systemImage: "photo.badge.minus")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.red)
+                    }
                     Text("\(filteredItems.count) items")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
@@ -388,6 +403,25 @@ struct ClipboardHistoryView: View {
             }
             Button("Clear Everything (Including Pinned)", role: .destructive) {
                 Task { await coordinator.clearHistory(includePinned: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "Empty stored screenshots and images from Supabase Storage? Text, URL, and code items will be kept.",
+            isPresented: $confirmEmptyImages,
+            titleVisibility: .visible
+        ) {
+            if pinnedImageCount > 0 {
+                Button("Empty Unpinned Screenshots", role: .destructive) {
+                    Task { await coordinator.clearStoredImages(includePinned: false) }
+                }
+                Button("Empty All Screenshots (Including \(pinnedImageCount) Pinned)", role: .destructive) {
+                    Task { await coordinator.clearStoredImages(includePinned: true) }
+                }
+            } else {
+                Button("Empty Stored Screenshots", role: .destructive) {
+                    Task { await coordinator.clearStoredImages(includePinned: true) }
+                }
             }
             Button("Cancel", role: .cancel) {}
         }

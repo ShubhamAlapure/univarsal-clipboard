@@ -496,4 +496,151 @@ describe('Universal Sync Backend End-to-End Integration Suite', () => {
     expect(rejected.status).toBe(403);
     expect(rejected.body.error.code).toBe('DEVICE_REVOKED');
   });
+
+  it('empties stored images/screenshots and orphaned blobs via DELETE /api/v1/images without deleting text items', async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
+      headers: { Authorization: `Bearer ${tokenA}`, 'X-Device-Id': androidDeviceId },
+    });
+    const events: Array<Record<string, unknown>> = [];
+    await new Promise<void>((resolve, reject) => {
+      ws.on('message', (data) => {
+        const parsed = JSON.parse(data.toString('utf8')) as Record<string, unknown>;
+        events.push(parsed);
+        if (parsed.event === 'connection.ready') resolve();
+      });
+      ws.on('error', reject);
+    });
+
+    // Ensure a text item exists so we can prove text history is preserved
+    const textId = crypto.randomUUID();
+    const textPlain = Buffer.from('Keep this text item safe', 'utf8');
+    const textKey = Buffer.from(
+      crypto.hkdfSync('sha256', vaultKey, Buffer.from(textId, 'utf8'), Buffer.from('universalsync-item-v1', 'utf8'), 32),
+    );
+    const textAad = buildClipboardAad({
+      id: textId,
+      userId: userA,
+      sourceDeviceId: androidDeviceId,
+      contentType: 'text',
+      keyVersion: 1,
+    });
+    const textEnc = aesGcmEncrypt(textKey, textPlain, textAad);
+    const dedupKey = Buffer.from(
+      crypto.hkdfSync('sha256', vaultKey, Buffer.alloc(0), Buffer.from('universalsync-dedup-v1', 'utf8'), 32),
+    );
+    const textHash = crypto.createHmac('sha256', dedupKey).update('text:').update(textPlain).digest('hex');
+
+    const textRes = await request(baseUrl)
+      .post('/api/v1/clipboard')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .set('X-Device-Id', androidDeviceId)
+      .send({
+        id: textId,
+        sourceDeviceId: androidDeviceId,
+        contentType: 'text',
+        encryptedContent: textEnc.ciphertext.toString('base64'),
+        encryptionNonce: textEnc.nonceBase64,
+        keyVersion: 1,
+        contentHash: textHash,
+      });
+    expect(textRes.status).toBe(201);
+
+    // Upload an unpinned screenshot and a pinned screenshot
+    async function uploadSampleImage(isPinned: boolean, seedByte: number) {
+      const imgId = crypto.randomUUID();
+      const rawImg = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, seedByte]), crypto.randomBytes(256)]);
+      const rawThumb = Buffer.concat([Buffer.from([seedByte]), crypto.randomBytes(64)]);
+      const key = Buffer.from(
+        crypto.hkdfSync('sha256', vaultKey, Buffer.from(imgId, 'utf8'), Buffer.from('universalsync-item-v1', 'utf8'), 32),
+      );
+      const aad = buildClipboardAad({
+        id: imgId,
+        userId: userA,
+        sourceDeviceId: androidDeviceId,
+        contentType: 'image',
+        keyVersion: 1,
+      });
+      const enc = aesGcmEncrypt(key, rawImg, aad);
+      const encThumb = aesGcmEncrypt(key, rawThumb, aad);
+      const hash = crypto.createHmac('sha256', dedupKey).update('image:').update(rawImg).digest('hex');
+      const res = await request(baseUrl)
+        .post('/api/v1/images/upload')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .set('X-Device-Id', androidDeviceId)
+        .field('clipboardItemId', imgId)
+        .field('encryptionNonce', enc.nonceBase64)
+        .field('thumbnailNonce', encThumb.nonceBase64)
+        .field('keyVersion', '1')
+        .field('contentHash', hash)
+        .field('mimeType', 'image/png')
+        .field('isPinned', String(isPinned))
+        .attach('image', enc.ciphertext, { filename: 'img.enc', contentType: 'application/octet-stream' })
+        .attach('thumbnail', encThumb.ciphertext, { filename: 'thumb.enc', contentType: 'application/octet-stream' });
+      expect(res.status).toBe(201);
+      return imgId;
+    }
+
+    // Capture any pre-existing pinned images from prior test in the suite
+    const preList = await request(baseUrl)
+      .get('/api/v1/clipboard?type=image&pinned=true')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .set('X-Device-Id', androidDeviceId);
+    const priorPinnedCount = preList.body.items.length;
+    const priorPinnedObjects = preList.body.items.reduce(
+      (acc: number, it: { storagePath?: string | null; thumbnailPath?: string | null }) =>
+        acc + (it.storagePath ? 1 : 0) + (it.thumbnailPath ? 1 : 0),
+      0,
+    );
+
+    const unpinnedImgId = await uploadSampleImage(false, 0x11);
+    const pinnedImgId = await uploadSampleImage(true, 0x22);
+
+    // Plant an orphaned blob in userA's storage folder and a blob in userB's folder
+    const userAObjectsDir = path.join(tempStorageDir, 'objects', userA);
+    const userBObjectsDir = path.join(tempStorageDir, 'objects', userB);
+    await fs.mkdir(userAObjectsDir, { recursive: true });
+    await fs.mkdir(userBObjectsDir, { recursive: true });
+    await fs.writeFile(path.join(userAObjectsDir, 'orphaned-screenshot.enc'), Buffer.from('orphan'));
+    await fs.writeFile(path.join(userBObjectsDir, 'userb-image.enc'), Buffer.from('userb'));
+
+    // 1. Empty unpinned screenshots -> deletes unpinned screenshot + orphan, keeps pinned screenshot + text + userB
+    const clearUnpinned = await request(baseUrl)
+      .delete('/api/v1/images?includePinned=false')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .set('X-Device-Id', androidDeviceId);
+    expect(clearUnpinned.status).toBe(200);
+    expect(clearUnpinned.body.deletedCount).toBe(1);
+    expect(clearUnpinned.body.deletedStorageObjects).toBe(3); // unpinned img + thumb + orphan
+
+    await expect(fs.stat(path.join(userAObjectsDir, `${unpinnedImgId}.enc`))).rejects.toThrow();
+    await expect(fs.stat(path.join(userAObjectsDir, 'orphaned-screenshot.enc'))).rejects.toThrow();
+    await expect(fs.stat(path.join(userAObjectsDir, `${pinnedImgId}.enc`))).resolves.toBeDefined();
+    await expect(fs.stat(path.join(userBObjectsDir, 'userb-image.enc'))).resolves.toBeDefined();
+
+    // 2. Empty all screenshots including pinned -> removes remaining pinned images & leaves text intact
+    const clearAll = await request(baseUrl)
+      .delete('/api/v1/images?includePinned=true')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .set('X-Device-Id', androidDeviceId);
+    expect(clearAll.status).toBe(200);
+    expect(clearAll.body.deletedCount).toBe(1 + priorPinnedCount);
+    expect(clearAll.body.deletedStorageObjects).toBe(2 + priorPinnedObjects); // pinned img + thumb + prior pinned blobs
+
+    const remainingFiles = await fs.readdir(userAObjectsDir);
+    expect(remainingFiles).toEqual([]);
+    await expect(fs.stat(path.join(userBObjectsDir, 'userb-image.enc'))).resolves.toBeDefined();
+
+    const listAfter = await request(baseUrl)
+      .get('/api/v1/clipboard')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .set('X-Device-Id', androidDeviceId);
+    expect(listAfter.status).toBe(200);
+    expect(listAfter.body.items.some((i: { id: string }) => i.id === textId)).toBe(true);
+    expect(listAfter.body.items.some((i: { contentType: string }) => i.contentType === 'image')).toBe(false);
+
+    await new Promise((r) => setTimeout(r, 100));
+    expect(events.some((e) => e.event === 'images.cleared')).toBe(true);
+
+    ws.close();
+  });
 });

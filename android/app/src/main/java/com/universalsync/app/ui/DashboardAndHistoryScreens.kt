@@ -43,8 +43,10 @@ import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -314,6 +316,11 @@ fun ClipboardHistoryScreen(
     var bulkMode by remember { mutableStateOf(false) }
     var selectedBulkIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmEmptyImages by remember { mutableStateOf(false) }
+    var includePinnedImages by remember { mutableStateOf(false) }
+    var isEmptyingImages by remember { mutableStateOf(false) }
+
+    val pinnedImageCount = remember(items) { items.count { it.contentType == ClipboardContentType.IMAGE && it.isPinned } }
 
     val filtered = remember(items, search, filter, selectedDeviceId) {
         items.filter { item ->
@@ -413,6 +420,25 @@ fun ClipboardHistoryScreen(
         }
 
         Spacer(Modifier.height(8.dp))
+        if (filter == "Images") {
+            OutlinedButton(
+                onClick = {
+                    includePinnedImages = pinnedImageCount == 0
+                    confirmEmptyImages = true
+                },
+                enabled = !isEmptyingImages,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (isEmptyingImages) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Emptying Supabase Screenshots...")
+                } else {
+                    Text("Empty Stored Screenshots in Supabase", color = USColors.Danger)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         if (filtered.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("No clipboard entries match this filter.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -464,6 +490,64 @@ fun ClipboardHistoryScreen(
                     scope.launch { syncManager.clearHistory(includePinned = true) }
                     confirmClear = false
                 }) { Text("Clear All", color = USColors.Danger) }
+            },
+        )
+    }
+
+    if (confirmEmptyImages) {
+        AlertDialog(
+            onDismissRequest = { confirmEmptyImages = false },
+            title = { Text("Empty Stored Screenshots?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "This permanently deletes stored screenshots and images from Supabase Storage and your synced clipboard history. Text, URL, and code items will remain untouched.",
+                    )
+                    if (pinnedImageCount > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { includePinnedImages = !includePinnedImages },
+                        ) {
+                            Checkbox(
+                                checked = includePinnedImages,
+                                onCheckedChange = { includePinnedImages = it },
+                            )
+                            Text(
+                                "Also delete $pinnedImageCount pinned screenshot(s)",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = USColors.Danger),
+                    onClick = {
+                        val deletePinned = if (pinnedImageCount == 0) true else includePinnedImages
+                        confirmEmptyImages = false
+                        isEmptyingImages = true
+                        scope.launch {
+                            val result = syncManager.clearStoredImages(includePinned = deletePinned)
+                            isEmptyingImages = false
+                            val msg = if (result != null) {
+                                if (result.deletedCount == 0 && result.deletedStorageObjects == 0) {
+                                    "Supabase screenshot storage is already empty."
+                                } else {
+                                    "Removed ${result.deletedCount} screenshot(s) from Supabase."
+                                }
+                            } else {
+                                syncManager.activeError.value ?: "Failed to empty stored screenshots."
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                ) { Text("Empty") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEmptyImages = false }) { Text("Cancel") }
             },
         )
     }

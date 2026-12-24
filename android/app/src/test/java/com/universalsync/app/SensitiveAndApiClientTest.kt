@@ -111,4 +111,21 @@ class SensitiveAndApiClientTest {
         }
         assertEquals("DEVICE_REVOKED", capturedCode)
     }
+
+    @Test
+    fun `apiClient clearStoredImages sends DELETE images request and parses counts`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"deletedCount":3,"deletedStorageObjects":6,"storageUsageBytes":128}""",
+            ),
+        )
+        val clearResult = api.clearStoredImages("jwt", "dev-111", includePinned = false)
+        assertEquals(3, clearResult.deletedCount)
+        assertEquals(6, clearResult.deletedStorageObjects)
+        assertEquals(128L, clearResult.storageUsageBytes)
+        val clearReq = server.takeRequest()
+        assertEquals("DELETE", clearReq.method)
+        assertEquals("/api/v1/images?includePinned=false", clearReq.path)
+        assertEquals("dev-111", clearReq.getHeader("X-Device-Id"))
+    }
 }

@@ -301,6 +301,24 @@ class ApiClient(
             Unit
         }
 
+    suspend fun clearStoredImages(
+        token: String,
+        deviceId: String,
+        includePinned: Boolean,
+    ): ClearImagesResult = withContext(Dispatchers.IO) {
+        val resp = execJson(
+            "DELETE",
+            "/api/v1/images?includePinned=${if (includePinned) "true" else "false"}",
+            token,
+            deviceId = deviceId,
+        )
+        ClearImagesResult(
+            deletedCount = resp.optInt("deletedCount", 0),
+            deletedStorageObjects = resp.optInt("deletedStorageObjects", 0),
+            storageUsageBytes = resp.optLong("storageUsageBytes", 0L),
+        )
+    }
+
     suspend fun uploadEncryptedImage(
         token: String,
         deviceId: String,

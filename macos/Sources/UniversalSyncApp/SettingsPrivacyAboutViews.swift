@@ -11,6 +11,18 @@ struct SettingsView: View {
     @State private var supabaseURL = ""
     @State private var supabaseKey = ""
     @State private var shortcutsEnabled = true
+    @State private var confirmEmptyImages = false
+    @State private var isEmptyingImages = false
+    @State private var emptyImagesFeedback: String?
+    @State private var emptyImagesError: String?
+
+    private var imageCount: Int {
+        coordinator.clipboardItems.filter { $0.contentType == .image }.count
+    }
+
+    private var pinnedImageCount: Int {
+        coordinator.clipboardItems.filter { $0.contentType == .image && $0.isPinned }.count
+    }
 
     var body: some View {
         ScrollView {
@@ -37,6 +49,54 @@ struct SettingsView: View {
                             Text("Unlimited").tag(0)
                         }
                         .frame(width: 150)
+                    }
+                }
+                .usCard()
+
+                // Supabase Screenshot Storage
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Supabase Screenshot Storage")
+                            .font(.system(size: 15, weight: .semibold))
+                        Spacer()
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(coordinator.storageUsageBytes), countStyle: .file))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("Empty encrypted screenshots and images stored in Supabase Storage (\(imageCount) in history) so your cloud storage does not fill up. Text, URL, and code history will be kept.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(USTheme.textSecondary(scheme))
+
+                    HStack(spacing: 12) {
+                        Button(role: .destructive) {
+                            emptyImagesFeedback = nil
+                            confirmEmptyImages = true
+                        } label: {
+                            if isEmptyingImages {
+                                HStack(spacing: 6) {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                    Text("Emptying...")
+                                }
+                            } else {
+                                Label("Empty Stored Screenshots", systemImage: "photo.badge.minus")
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.red)
+                        .disabled(isEmptyingImages)
+
+                        if let emptyImagesFeedback {
+                            Text(emptyImagesFeedback)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if let emptyImagesError {
+                        Text(emptyImagesError)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.red)
                     }
                 }
                 .usCard()
@@ -124,6 +184,44 @@ struct SettingsView: View {
             supabaseURL = coordinator.configuration.supabaseURL
             supabaseKey = coordinator.configuration.supabasePublishableKey
             shortcutsEnabled = coordinator.configuration.globalShortcutsEnabled
+        }
+        .confirmationDialog(
+            "Empty stored screenshots and images from Supabase Storage? Text, URL, and code items will be kept.",
+            isPresented: $confirmEmptyImages,
+            titleVisibility: .visible
+        ) {
+            if pinnedImageCount > 0 {
+                Button("Empty Unpinned Screenshots", role: .destructive) {
+                    runEmptyImages(includePinned: false)
+                }
+                Button("Empty All Screenshots (Including \(pinnedImageCount) Pinned)", role: .destructive) {
+                    runEmptyImages(includePinned: true)
+                }
+            } else {
+                Button("Empty Stored Screenshots", role: .destructive) {
+                    runEmptyImages(includePinned: true)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func runEmptyImages(includePinned: Bool) {
+        isEmptyingImages = true
+        emptyImagesFeedback = nil
+        emptyImagesError = nil
+        Task {
+            let result = await coordinator.clearStoredImages(includePinned: includePinned)
+            isEmptyingImages = false
+            if let result {
+                if result.deletedCount == 0 && result.deletedStorageObjects == 0 {
+                    emptyImagesFeedback = "Supabase screenshot storage is already empty."
+                } else {
+                    emptyImagesFeedback = "Removed \(result.deletedCount) screenshot(s) (\(result.deletedStorageObjects) storage file(s))."
+                }
+            } else {
+                emptyImagesError = coordinator.activeError ?? "Failed to empty stored screenshots."
+            }
         }
     }
 

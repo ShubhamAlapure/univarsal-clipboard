@@ -213,6 +213,34 @@ export class ClipboardRepository {
     return res.rows.map((r) => this.mapRow(r));
   }
 
+  async clearImagesForUser(userId: string, includePinned: boolean): Promise<ClipboardItem[]> {
+    const res = await this.pool.query(
+      `DELETE FROM public.clipboard_items
+       WHERE user_id = $1
+         AND content_type = 'image'
+         ${includePinned ? '' : 'AND is_pinned = false'}
+       RETURNING *`,
+      [userId],
+    );
+    return res.rows.map((r) => this.mapRow(r));
+  }
+
+  async listActiveStoragePaths(userId: string): Promise<string[]> {
+    const res = await this.pool.query(
+      `SELECT storage_path, thumbnail_path
+       FROM public.clipboard_items
+       WHERE user_id = $1
+         AND (storage_path IS NOT NULL OR thumbnail_path IS NOT NULL)`,
+      [userId],
+    );
+    const paths: string[] = [];
+    for (const row of res.rows) {
+      if (row.storage_path) paths.push(String(row.storage_path));
+      if (row.thumbnail_path) paths.push(String(row.thumbnail_path));
+    }
+    return paths;
+  }
+
   async recalculateRetention(userId: string, retentionDays: number): Promise<void> {
     if (retentionDays === 0) {
       await this.pool.query(

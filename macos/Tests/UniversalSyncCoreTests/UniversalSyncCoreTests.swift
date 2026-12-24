@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 import Testing
 @testable import UniversalSyncCore
 
@@ -310,4 +311,161 @@ struct UniversalSyncCoreTests {
         let hash = try CryptoEngine.computeDedupHash(vaultKey: vaultKey, contentType: .text, plaintext: plain)
         #expect(hash == "0d64a7780f44ba89e8edaa861a14cf6cf578bd41cb37888420da3ca335d368bd")
     }
+
+    @MainActor
+    @Test("Clearing stored images removes image cache & pending uploads while preserving text history")
+    func clearStoredImagesPreservesTextAndRespectsPinned() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("usync-clearimg-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockClearImagesURLProtocol.self]
+        let mockSession = URLSession(configuration: config)
+
+        let store = OfflineQueueStore(baseDirectory: tmpDir)
+        let pb = NSPasteboard(name: NSPasteboard.Name("com.universalsync.clearimg.\(UUID().uuidString)"))
+        let coordinator = SyncCoordinator(
+            secureStore: InMemorySecureStore(),
+            offlineStore: store,
+            pasteboard: pb,
+            urlSession: mockSession
+        )
+
+        let session = AuthSession(
+            accessToken: "jwt-token",
+            refreshToken: "",
+            userId: "11111111-1111-4111-8111-111111111111",
+            email: "test@universalsync.app",
+            expiresAt: Date().addingTimeInterval(3600)
+        )
+        let sessionData = try JSONEncoder().encode(session)
+        try coordinator.secureStore.saveData(sessionData, forKey: "auth.session")
+        coordinator.currentDevice = DeviceInfo(
+            id: "22222222-2222-4222-8222-222222222222",
+            userId: session.userId,
+            deviceName: "Test Mac",
+            platform: .macos,
+            devicePublicKey: CryptoEngine.generateX25519KeyPair().publicKeyBase64,
+            appVersion: "1.0.0",
+            deviceFingerprint: "fp-test",
+            keyVersion: 1,
+            lastSeenAt: "2026-12-23T00:00:00Z",
+            isActive: true,
+            revokedAt: nil,
+            createdAt: "2026-12-23T00:00:00Z",
+            syncState: nil
+        )
+        await coordinator.bootstrap()
+
+        let textItem = LocalClipboardItem(
+            id: "txt-1",
+            sourceDeviceId: "22222222-2222-4222-8222-222222222222",
+            sourceDeviceName: "Test Mac",
+            contentType: .text,
+            textPreview: "Keep me",
+            fullText: "Keep me",
+            mimeType: "text/plain",
+            fileSize: 7,
+            imageWidth: nil,
+            imageHeight: nil,
+            localImagePath: nil,
+            localThumbnailPath: nil,
+            contentHash: String(repeating: "a", count: 64),
+            isPinned: false,
+            isFavorite: false,
+            createdAt: Date(),
+            syncState: "synced"
+        )
+        let unpinnedImgPath = store.saveCachedImage(itemId: "img-1", suffix: "img", data: Data([1, 2, 3]))
+        let pinnedImgPath = store.saveCachedImage(itemId: "img-2", suffix: "img", data: Data([4, 5, 6]))
+        let unpinnedImg = LocalClipboardItem(
+            id: "img-1",
+            sourceDeviceId: "22222222-2222-4222-8222-222222222222",
+            sourceDeviceName: "Test Mac",
+            contentType: .image,
+            textPreview: "Image",
+            fullText: nil,
+            mimeType: "image/png",
+            fileSize: 1024,
+            imageWidth: 100,
+            imageHeight: 100,
+            localImagePath: unpinnedImgPath,
+            localThumbnailPath: nil,
+            contentHash: String(repeating: "b", count: 64),
+            isPinned: false,
+            isFavorite: false,
+            createdAt: Date(),
+            syncState: "synced"
+        )
+        let pinnedImg = LocalClipboardItem(
+            id: "img-2",
+            sourceDeviceId: "22222222-2222-4222-8222-222222222222",
+            sourceDeviceName: "Test Mac",
+            contentType: .image,
+            textPreview: "Pinned Image",
+            fullText: nil,
+            mimeType: "image/png",
+            fileSize: 2048,
+            imageWidth: 100,
+            imageHeight: 100,
+            localImagePath: pinnedImgPath,
+            localThumbnailPath: nil,
+            contentHash: String(repeating: "c", count: 64),
+            isPinned: true,
+            isFavorite: false,
+            createdAt: Date(),
+            syncState: "synced"
+        )
+        coordinator.clipboardItems = [textItem, unpinnedImg, pinnedImg]
+        coordinator.storageUsageBytes = 3079
+
+        // First clear unpinned only
+        let unpinnedRes = await coordinator.clearStoredImages(includePinned: false)
+        #expect(unpinnedRes?.deletedCount == 1)
+        #expect(coordinator.clipboardItems.map(\.id).sorted() == ["img-2", "txt-1"])
+        #expect(!FileManager.default.fileExists(atPath: unpinnedImgPath!))
+        #expect(FileManager.default.fileExists(atPath: pinnedImgPath!))
+        #expect(coordinator.storageUsageBytes == 2055)
+
+        // Then clear all including pinned
+        let allRes = await coordinator.clearStoredImages(includePinned: true)
+        #expect(allRes?.deletedCount == 1)
+        #expect(coordinator.clipboardItems.map(\.id) == ["txt-1"])
+        #expect(!FileManager.default.fileExists(atPath: pinnedImgPath!))
+        #expect(coordinator.storageUsageBytes == 7)
+    }
+}
+
+private final class MockClearImagesURLProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let json: String
+        if request.httpMethod == "DELETE", url.path == "/api/v1/images" {
+            let includePinned = url.query?.contains("includePinned=true") == true
+            json = includePinned
+                ? #"{"deletedCount":1,"deletedStorageObjects":2,"storageUsageBytes":7}"#
+                : #"{"deletedCount":1,"deletedStorageObjects":2,"storageUsageBytes":2055}"#
+        } else if url.path == "/api/v1/auth/me" {
+            json = #"{"profile":{"id":"11111111-1111-4111-8111-111111111111","email":"test@universalsync.app","displayName":"Test","avatarUrl":null,"createdAt":"2026-12-23T00:00:00Z","updatedAt":"2026-12-23T00:00:00Z"},"settings":{"autoSyncEnabled":true,"textSyncEnabled":true,"imageSyncEnabled":true,"wifiOnlyImages":false,"historyRetentionDays":7,"notificationsEnabled":true,"theme":"system","sensitiveContentFilter":true},"devices":[],"storageUsageBytes":3079}"#
+        } else if url.path == "/api/v1/devices/register" {
+            json = #"{"device":{"id":"22222222-2222-4222-8222-222222222222","userId":"11111111-1111-4111-8111-111111111111","deviceName":"Test Mac","platform":"macos","devicePublicKey":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","appVersion":"1.0.0","deviceFingerprint":"fp-test","keyVersion":1,"lastSeenAt":"2026-12-23T00:00:00Z","isActive":true,"revokedAt":null,"createdAt":"2026-12-23T00:00:00Z","syncState":null}}"#
+        } else if url.path == "/api/v1/devices" {
+            json = #"{"devices":[]}"#
+        } else if url.path.hasSuffix("/key-envelopes") {
+            json = #"{"envelopes":[]}"#
+        } else if url.path == "/api/v1/clipboard" {
+            json = #"{"items":[],"pagination":{"total":0,"limit":100,"offset":0}}"#
+        } else {
+            json = "{}"
+        }
+        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(json.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

@@ -136,6 +136,7 @@ export interface RealtimeBroadcastEvent {
     | 'clipboard.updated'
     | 'clipboard.deleted'
     | 'clipboard.cleared'
+    | 'images.cleared'
     | 'device.registered'
     | 'device.updated'
     | 'device.revoked'

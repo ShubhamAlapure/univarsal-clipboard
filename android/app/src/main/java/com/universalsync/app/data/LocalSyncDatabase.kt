@@ -153,6 +153,34 @@ class LocalSyncDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     @Synchronized
+    fun clearImages(includePinned: Boolean) {
+        val db = writableDatabase
+        val query = if (includePinned) {
+            "SELECT id FROM clipboard_history WHERE content_type = 'image'"
+        } else {
+            "SELECT id FROM clipboard_history WHERE content_type = 'image' AND is_pinned = 0"
+        }
+        val ids = mutableListOf<String>()
+        db.rawQuery(query, null).use { c ->
+            while (c.moveToNext()) {
+                ids.add(c.getString(0))
+            }
+        }
+
+        if (includePinned) {
+            db.delete("clipboard_history", "content_type = ?", arrayOf("image"))
+            imagesDir.listFiles()?.forEach { it.delete() }
+            db.delete("pending_uploads", "content_type = ?", arrayOf("image"))
+        } else {
+            db.delete("clipboard_history", "content_type = ? AND is_pinned = 0", arrayOf("image"))
+            for (id in ids) {
+                removeCachedImages(id)
+            }
+            db.delete("pending_uploads", "content_type = ? AND is_pinned = 0", arrayOf("image"))
+        }
+    }
+
+    @Synchronized
     fun updateSyncState(itemId: String, state: String) {
         val cv = ContentValues().put("sync_state", state).let {
             ContentValues().apply { put("sync_state", state) }

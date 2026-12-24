@@ -94,6 +94,7 @@ export function createApiRouter(deps: RouteDependencies): Router {
     deps.imageController.completeChunkUpload,
   );
   v1.get('/images/:id', deps.requireActiveDevice, deps.imageController.download);
+  v1.delete('/images', deps.requireActiveDevice, deps.imageController.clearAll);
   v1.delete('/images/:id', deps.requireActiveDevice, deps.imageController.delete);
 
   // Settings

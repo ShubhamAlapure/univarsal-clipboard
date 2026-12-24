@@ -911,6 +911,13 @@ public final class SyncCoordinator: ObservableObject {
             }
             offlineStore.saveHistoryCache(clipboardItems)
 
+        case "images.cleared":
+            let includePinned = (payload["includePinned"] as? Bool) ?? false
+            removeLocalImageItems(includePinned: includePinned)
+            if let usage = payload["storageUsageBytes"] as? Int {
+                self.storageUsageBytes = usage
+            }
+
         case "device.registered", "device.updated":
             await refreshDevices()
 
@@ -1248,6 +1255,56 @@ public final class SyncCoordinator: ObservableObject {
 
         guard let token = await validAccessToken(), let device = currentDevice else { return }
         try? await apiClient.clearClipboardHistory(token: token, deviceId: device.id, includePinned: includePinned)
+    }
+
+    @discardableResult
+    public func clearStoredImages(includePinned: Bool = true) async -> ClearImagesResponse? {
+        activeError = nil
+        guard let token = await validAccessToken() else {
+            activeError = "Please sign in first."
+            return nil
+        }
+        if currentDevice == nil {
+            await initializeAfterAuth()
+        }
+        guard let device = currentDevice else {
+            activeError = activeError ?? "Device registration not complete yet."
+            return nil
+        }
+
+        do {
+            let result = try await apiClient.clearStoredImages(
+                token: token,
+                deviceId: device.id,
+                includePinned: includePinned
+            )
+            removeLocalImageItems(includePinned: includePinned)
+            self.storageUsageBytes = result.storageUsageBytes
+            return result
+        } catch {
+            activeError = error.localizedDescription
+            return nil
+        }
+    }
+
+    private func removeLocalImageItems(includePinned: Bool) {
+        if includePinned {
+            offlineStore.clearAllCachedImages()
+            clipboardItems.removeAll { $0.contentType == .image }
+        } else {
+            let removed = clipboardItems.filter { $0.contentType == .image && !$0.isPinned }
+            for item in removed {
+                offlineStore.removeCachedImages(itemId: item.id)
+            }
+            clipboardItems.removeAll { $0.contentType == .image && !$0.isPinned }
+        }
+
+        var pending = offlineStore.loadPendingQueue()
+        pending.removeAll { $0.contentType == .image && (includePinned || !$0.isPinned) }
+        offlineStore.savePendingQueue(pending)
+        pendingUploadCount = pending.count
+
+        offlineStore.saveHistoryCache(clipboardItems)
     }
 
     public func keyFingerprint() -> String {

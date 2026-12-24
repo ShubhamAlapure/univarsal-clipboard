@@ -249,3 +249,9 @@ public struct AuthMeResponse: Codable, Sendable {
     public let devices: [DeviceInfo]
     public let storageUsageBytes: Int
 }
+
+public struct ClearImagesResponse: Codable, Equatable, Sendable {
+    public let deletedCount: Int
+    public let deletedStorageObjects: Int
+    public let storageUsageBytes: Int
+}

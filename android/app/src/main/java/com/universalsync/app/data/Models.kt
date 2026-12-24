@@ -172,3 +172,9 @@ data class PendingUpload(
     val nextRetryAtEpochMs: Long,
     val createdAtEpochMs: Long,
 )
+
+data class ClearImagesResult(
+    val deletedCount: Int,
+    val deletedStorageObjects: Int,
+    val storageUsageBytes: Long,
+)

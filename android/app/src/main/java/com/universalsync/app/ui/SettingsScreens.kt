@@ -2,7 +2,10 @@ package com.universalsync.app.ui
 
 import android.content.Intent
 import android.provider.Settings
+import android.text.format.Formatter
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -18,6 +23,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,6 +45,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.universalsync.app.BuildConfig
+import com.universalsync.app.data.ClipboardContentType
 import com.universalsync.app.data.ThemePreference
 import com.universalsync.app.data.UserSettings
 import com.universalsync.app.sync.ClipboardSyncManager
@@ -55,7 +63,17 @@ fun SyncSettingsScreen(
     val scope = rememberCoroutineScope()
     val settings by syncManager.settings.collectAsState()
     val config by syncManager.configuration.collectAsState()
+    val items by syncManager.clipboardItems.collectAsState()
+    val storageBytes by syncManager.storageUsageBytes.collectAsState()
     var showServerDialog by remember { mutableStateOf(false) }
+    var showEmptyImagesDialog by remember { mutableStateOf(false) }
+    var isEmptyingImages by remember { mutableStateOf(false) }
+    var includePinnedImages by remember { mutableStateOf(false) }
+    var emptyImagesFeedback by remember { mutableStateOf<String?>(null) }
+    var emptyImagesError by remember { mutableStateOf<String?>(null) }
+
+    val imageCount = remember(items) { items.count { it.contentType == ClipboardContentType.IMAGE } }
+    val pinnedImageCount = remember(items) { items.count { it.contentType == ClipboardContentType.IMAGE && it.isPinned } }
 
     fun save(transform: (UserSettings) -> UserSettings) {
         scope.launch { syncManager.updateSettings(transform(settings)) }
@@ -126,6 +144,65 @@ fun SyncSettingsScreen(
 
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Supabase Screenshot Storage", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        Formatter.formatShortFileSize(context, storageBytes),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    "Empty encrypted screenshots and images stored in Supabase Storage ($imageCount in history) so your storage quota does not fill up. Text, URL, and code items will be kept.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = {
+                        emptyImagesFeedback = null
+                        emptyImagesError = null
+                        includePinnedImages = pinnedImageCount == 0
+                        showEmptyImagesDialog = true
+                    },
+                    enabled = !isEmptyingImages,
+                    colors = ButtonDefaults.buttonColors(containerColor = USColors.Danger),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (isEmptyingImages) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Emptying...")
+                    } else {
+                        Text("Empty Stored Screenshots")
+                    }
+                }
+                if (emptyImagesFeedback != null) {
+                    Text(
+                        emptyImagesFeedback!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (emptyImagesError != null) {
+                    Text(
+                        emptyImagesError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = USColors.Danger,
+                    )
+                }
+            }
+        }
+
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Android Background & Battery Notice", fontWeight = FontWeight.SemiBold)
                 Text(
                     "Android 10+ prevents background apps from reading the system clipboard unless they are in the foreground or act as the active Input Method (IME). For reliable cross-device sync, use Universal Sync Keyboard and optionally exclude Universal Sync from OEM battery optimization.",
@@ -174,6 +251,65 @@ fun SyncSettingsScreen(
             onSave = {
                 syncManager.saveConfiguration(it)
                 showServerDialog = false
+            },
+        )
+    }
+
+    if (showEmptyImagesDialog) {
+        AlertDialog(
+            onDismissRequest = { showEmptyImagesDialog = false },
+            title = { Text("Empty Stored Screenshots?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "This permanently deletes stored screenshots and images from Supabase Storage and your synced clipboard history. Text, URL, and code items will remain untouched.",
+                    )
+                    if (pinnedImageCount > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { includePinnedImages = !includePinnedImages },
+                        ) {
+                            Checkbox(
+                                checked = includePinnedImages,
+                                onCheckedChange = { includePinnedImages = it },
+                            )
+                            Text(
+                                "Also delete $pinnedImageCount pinned screenshot(s)",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = USColors.Danger),
+                    onClick = {
+                        val deletePinned = if (pinnedImageCount == 0) true else includePinnedImages
+                        showEmptyImagesDialog = false
+                        isEmptyingImages = true
+                        scope.launch {
+                            val result = syncManager.clearStoredImages(includePinned = deletePinned)
+                            isEmptyingImages = false
+                            if (result != null) {
+                                val msg = if (result.deletedCount == 0 && result.deletedStorageObjects == 0) {
+                                    "Supabase screenshot storage is already empty."
+                                } else {
+                                    "Removed ${result.deletedCount} screenshot(s) (${result.deletedStorageObjects} storage file(s))."
+                                }
+                                emptyImagesFeedback = msg
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            } else {
+                                emptyImagesError = syncManager.activeError.value ?: "Failed to empty stored screenshots."
+                            }
+                        }
+                    },
+                ) { Text("Empty") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEmptyImagesDialog = false }) { Text("Cancel") }
             },
         )
     }

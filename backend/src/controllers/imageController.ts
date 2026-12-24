@@ -150,4 +150,15 @@ export class ImageController {
       next(err);
     }
   };
+
+  clearAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const includePinned = req.query.includePinned === 'true';
+      const deviceId = typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : undefined;
+      const result = await this.imageService.clearAllImages(req.auth!.userId, includePinned, deviceId);
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  };
 }

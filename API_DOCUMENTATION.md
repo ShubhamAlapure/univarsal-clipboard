@@ -42,6 +42,7 @@ Device-scoped routes additionally require `X-Device-Id: <active_device_uuid>`.
 - `PUT /api/v1/images/upload/:uploadId/chunk/:index` → Raw `application/octet-stream` chunk
 - `POST /api/v1/images/upload/:uploadId/complete` → Assembles & persists encrypted image
 - `GET /api/v1/images/:id?variant=full|thumbnail` → Streams encrypted `application/octet-stream` bytes with `X-Encryption-Nonce`, `X-Key-Version`, `X-Content-Hash`, `X-Mime-Type` headers
+- `DELETE /api/v1/images?includePinned=false` → Empties stored encrypted images/screenshots & orphaned blobs in storage while preserving text/URL/code items; broadcasts `images.cleared`
 - `DELETE /api/v1/images/:id` → Deletes image & storage blobs
 
 ## User Settings
@@ -50,5 +51,5 @@ Device-scoped routes additionally require `X-Device-Id: <active_device_uuid>`.
 
 ## WebSocket Endpoint (`/ws`)
 - Connect with headers `Authorization: Bearer <jwt>` and `X-Device-Id: <device_uuid>`
-- Server events: `connection.ready`, `clipboard.created`, `clipboard.updated`, `clipboard.deleted`, `clipboard.cleared`, `device.registered`, `device.updated`, `device.revoked`, `pairing.consumed`, `pairing.completed`, `settings.updated`, `keys.rotated`
+- Server events: `connection.ready`, `clipboard.created`, `clipboard.updated`, `clipboard.deleted`, `clipboard.cleared`, `images.cleared`, `device.registered`, `device.updated`, `device.revoked`, `pairing.consumed`, `pairing.completed`, `settings.updated`, `keys.rotated`
 - Client frames: `{"type":"ping"}` and `{"type":"sync.ack","lastReceivedEventId":"...","connectionStatus":"online"}`

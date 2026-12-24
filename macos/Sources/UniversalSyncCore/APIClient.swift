@@ -377,6 +377,19 @@ public final class APIClient: @unchecked Sendable {
         )
     }
 
+    public func clearStoredImages(
+        token: String,
+        deviceId: String,
+        includePinned: Bool
+    ) async throws -> ClearImagesResponse {
+        try await request(
+            path: "/api/v1/images?includePinned=\(includePinned ? "true" : "false")",
+            method: "DELETE",
+            token: token,
+            deviceId: deviceId
+        )
+    }
+
     public func ackSync(
         token: String,
         deviceId: String,

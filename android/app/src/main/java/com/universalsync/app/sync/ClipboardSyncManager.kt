@@ -19,6 +19,7 @@ import com.universalsync.app.data.ApiClient
 import com.universalsync.app.data.ApiException
 import com.universalsync.app.data.AppConfiguration
 import com.universalsync.app.data.AuthSession
+import com.universalsync.app.data.ClearImagesResult
 import com.universalsync.app.data.ClipboardContentType
 import com.universalsync.app.data.ClipboardItemDto
 import com.universalsync.app.data.ConnectionStatus
@@ -1148,6 +1149,35 @@ class ClipboardSyncManager(
         runCatching { apiClient.clearClipboardHistory(token, device.id, includePinned) }
     }
 
+    suspend fun clearStoredImages(includePinned: Boolean = true): ClearImagesResult? {
+        _activeError.value = null
+        val token = validAccessToken() ?: run {
+            _activeError.value = "Please sign in first."
+            return null
+        }
+        if (_currentDevice.value == null) {
+            initializeAfterAuth()
+        }
+        val device = _currentDevice.value ?: run {
+            _activeError.value = _activeError.value ?: "Device registration is not complete yet."
+            return null
+        }
+
+        return try {
+            val result = apiClient.clearStoredImages(token, device.id, includePinned)
+            localDb.clearImages(includePinned)
+            _clipboardItems.value = localDb.loadHistory()
+            _pendingUploadCount.value = localDb.loadPendingUploads().size
+            _storageUsageBytes.value = result.storageUsageBytes
+            result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _activeError.value = e.message ?: "Failed to empty stored screenshots"
+            null
+        }
+    }
+
     fun keyFingerprint(): String {
         val key = vaultKeys[currentKeyVersion] ?: return "Not initialized"
         return CryptoEngine.sha256Hex(key).take(16).uppercase().chunked(4).joinToString(" ")
@@ -1210,6 +1240,16 @@ class ClipboardSyncManager(
                 val includePinned = payload.optBoolean("includePinned", false)
                 localDb.clearHistory(includePinned)
                 _clipboardItems.value = localDb.loadHistory()
+            }
+
+            "images.cleared" -> {
+                val includePinned = payload.optBoolean("includePinned", false)
+                localDb.clearImages(includePinned)
+                _clipboardItems.value = localDb.loadHistory()
+                _pendingUploadCount.value = localDb.loadPendingUploads().size
+                if (payload.has("storageUsageBytes")) {
+                    _storageUsageBytes.value = payload.optLong("storageUsageBytes", _storageUsageBytes.value)
+                }
             }
 
             "device.registered", "device.updated" -> {

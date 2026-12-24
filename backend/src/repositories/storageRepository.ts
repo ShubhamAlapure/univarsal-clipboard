@@ -8,6 +8,7 @@ export interface EncryptedBlobStorage {
   putObject(objectPath: string, data: Buffer): Promise<void>;
   getObject(objectPath: string): Promise<Buffer>;
   deleteObjects(objectPaths: string[]): Promise<void>;
+  listObjects(prefix: string): Promise<string[]>;
   putTempChunk(uploadId: string, chunkIndex: number, data: Buffer): Promise<void>;
   assembleTempChunks(uploadId: string, totalChunks: number): Promise<Buffer>;
   cleanupTempChunks(uploadId: string): Promise<void>;
@@ -47,6 +48,33 @@ export class LocalEncryptedBlobStorage implements EncryptedBlobStorage {
       const target = this.resolveSafePath(path.join('objects', objectPath));
       await fs.rm(target, { force: true });
     }
+  }
+
+  async listObjects(prefix: string): Promise<string[]> {
+    const cleanPrefix = prefix.replace(/^\/+|\/+$/g, '');
+    const targetDir = this.resolveSafePath(path.join('objects', cleanPrefix));
+    const results: string[] = [];
+
+    const walk = async (dir: string, relBase: string): Promise<void> => {
+      let entries;
+      try {
+        entries = await fs.readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+          await walk(full, rel);
+        } else if (entry.isFile()) {
+          results.push(rel);
+        }
+      }
+    };
+
+    await walk(targetDir, cleanPrefix);
+    return results;
   }
 
   async putTempChunk(uploadId: string, chunkIndex: number, data: Buffer): Promise<void> {
@@ -103,9 +131,59 @@ export class SupabaseEncryptedBlobStorage implements EncryptedBlobStorage {
   }
 
   async deleteObjects(objectPaths: string[]): Promise<void> {
-    const clean = objectPaths.filter(Boolean);
+    const clean = [...new Set(objectPaths.filter(Boolean))];
     if (clean.length === 0) return;
-    await this.supabase.storage.from(this.bucket).remove(clean);
+
+    const batchSize = 100;
+    for (let i = 0; i < clean.length; i += batchSize) {
+      const batch = clean.slice(i, i + batchSize);
+      const { error } = await this.supabase.storage.from(this.bucket).remove(batch);
+      if (error) {
+        throw new Error(`Supabase storage delete failed: ${error.message}`);
+      }
+    }
+  }
+
+  async listObjects(prefix: string): Promise<string[]> {
+    const cleanPrefix = prefix.replace(/^\/+|\/+$/g, '');
+    const results: string[] = [];
+    const queue: string[] = [cleanPrefix];
+    const visited = new Set<string>();
+
+    while (queue.length > 0) {
+      const currentPrefix = queue.shift()!;
+      if (visited.has(currentPrefix)) continue;
+      visited.add(currentPrefix);
+
+      let offset = 0;
+      const limit = 100;
+      while (true) {
+        const { data, error } = await this.supabase.storage.from(this.bucket).list(currentPrefix, {
+          limit,
+          offset,
+          sortBy: { column: 'name', order: 'asc' },
+        });
+        if (error) {
+          throw new Error(`Supabase storage list failed: ${error.message}`);
+        }
+        if (!data || data.length === 0) break;
+
+        for (const entry of data) {
+          if (!entry.name || entry.name === '.' || entry.name === '..') continue;
+          const fullPath = currentPrefix ? `${currentPrefix}/${entry.name}` : entry.name;
+          if (!entry.id) {
+            queue.push(fullPath);
+          } else {
+            results.push(fullPath);
+          }
+        }
+
+        if (data.length < limit) break;
+        offset += data.length;
+      }
+    }
+
+    return results;
   }
 
   async putTempChunk(uploadId: string, chunkIndex: number, data: Buffer): Promise<void> {

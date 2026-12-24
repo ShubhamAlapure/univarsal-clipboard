@@ -130,8 +130,8 @@ class KeyboardStateController {
                 },
                 listOf(
                     KeyAction.SwitchPage("?123", KeyboardPage.SYMBOLS_1),
-                    KeyAction.SwitchIme,
                     KeyAction.Character(",", ","),
+                    KeyAction.SwitchIme,
                     KeyAction.Space,
                     KeyAction.Character(".", "."),
                     KeyAction.Enter,
@@ -148,8 +148,8 @@ class KeyboardStateController {
                 },
                 listOf(
                     KeyAction.SwitchPage("ABC", KeyboardPage.QWERTY),
-                    KeyAction.SwitchIme,
                     KeyAction.Character(",", ","),
+                    KeyAction.SwitchIme,
                     KeyAction.Space,
                     KeyAction.Character(".", "."),
                     KeyAction.Enter,
@@ -166,8 +166,8 @@ class KeyboardStateController {
                 },
                 listOf(
                     KeyAction.SwitchPage("ABC", KeyboardPage.QWERTY),
-                    KeyAction.SwitchIme,
                     KeyAction.Character("<", "<"),
+                    KeyAction.SwitchIme,
                     KeyAction.Space,
                     KeyAction.Character(">", ">"),
                     KeyAction.Enter,

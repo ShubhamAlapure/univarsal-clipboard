@@ -44,6 +44,12 @@ class KeyboardStateControllerTest {
         assertEquals("~", (ctrl.currentRows()[0][0] as KeyAction.Character).output)
         ctrl.switchPage(KeyboardPage.QWERTY)
         assertEquals("q", (ctrl.currentRows()[0][0] as KeyAction.Character).output)
+        val bottomRow = ctrl.currentRows()[3]
+        assertEquals(",", (bottomRow[1] as KeyAction.Character).output)
+        assertEquals(KeyAction.SwitchIme, bottomRow[2])
+        assertEquals(KeyAction.Space, bottomRow[3])
+        assertEquals(".", (bottomRow[4] as KeyAction.Character).output)
+        assertEquals(KeyAction.Enter, bottomRow[5])
     }
 
     @Test
